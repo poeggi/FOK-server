@@ -323,18 +323,44 @@ final class Util
      */
     public static function jsonBody(): array
     {
-        if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > FOK_MAX_BODY) {
-            self::fail('body too large', 413);
-        }
-        $raw = file_get_contents('php://input', false, null, 0, FOK_MAX_BODY + 1);
-        if ($raw === false) {
-            return [];
-        }
-        if (strlen($raw) > FOK_MAX_BODY) {
+        $raw = self::rawBody(FOK_MAX_BODY);
+        if ($raw === null) {
             self::fail('body too large', 413);
         }
         $data = json_decode($raw, true);
         return is_array($data) ? $data : [];
+    }
+
+    /**
+     * The raw request body, or null when it is longer than $max.
+     *
+     * Once php://input is open, it is read to its end. A rest left unread
+     * on a reused FastCGI connection is the request smuggling class of
+     * CVE-2026-129289. A multipart body is never JSON, and PHP parses it
+     * before the script runs, so it answers '' without opening the stream.
+     */
+    public static function rawBody(int $max): ?string
+    {
+        $type = ltrim((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+        if (strncasecmp($type, 'multipart/', 10) === 0) {
+            return '';
+        }
+        if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $max) {
+            return null;
+        }
+        $in = fopen('php://input', 'rb');
+        if ($in === false) {
+            return '';
+        }
+        $raw = (string)stream_get_contents($in, $max + 1);
+        if (strlen($raw) <= $max) {
+            fclose($in);
+            return $raw;
+        }
+        while (!feof($in) && fread($in, 65536) !== false) {
+        }
+        fclose($in);
+        return null;
     }
 
     /** @var list<callable> */

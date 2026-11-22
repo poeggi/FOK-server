@@ -118,6 +118,14 @@ expect "hello rejects more networks than a device can have" '"error":"invalid ne
 R=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
     --data-binary "@$DATA/big.json" "$BASE/api/hello.php")
 expect "oversized request body rejected with 413" '413' "$R"
+# Without a Content-Length only reading tells the size, and the body is read
+# to its end before the refusal (Util::rawBody).
+R=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+    -H 'Transfer-Encoding: chunked' --data-binary "@$DATA/big.json" "$BASE/api/hello.php")
+expect "oversized chunked body rejected with 413" '413' "$R"
+# A multipart body is never JSON: it reads as an empty body.
+R=$(curl -s -X POST -F "id=$ID1" "$BASE/api/hello.php")
+expect "multipart body reads as empty" '"error":"invalid id"' "$R"
 
 R=$(curl -s -X POST -H 'Content-Type: application/json' \
     -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"name\":\"SMOKE\",\"score\":4200,\"level\":7,\"diff\":2,\"color\":3,\"shopItems\":{\"hat\":1},\"seed\":42,\"inputs\":[[1,2]],\"platform\":\"mobile\"}" \

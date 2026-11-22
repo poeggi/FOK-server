@@ -15,11 +15,8 @@ Util::cors();
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     Util::fail('POST only', 405);
 }
-if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > FOK_DEBUG_MAX) {
-    Util::fail('dataset too large', 413);
-}
-$raw = (string)file_get_contents('php://input', false, null, 0, FOK_DEBUG_MAX + 1);
-if (strlen($raw) > FOK_DEBUG_MAX) {
+$raw = Util::rawBody(FOK_DEBUG_MAX);
+if ($raw === null) {
     Util::fail('dataset too large', 413);
 }
 if ($raw === '' || !is_array(json_decode($raw, true))) {

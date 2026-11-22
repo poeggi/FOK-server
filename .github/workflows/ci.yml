@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         # Nothing runs below FOK_PHP_MIN (public/src/Config.php).
-        php: ['8.5']
+        php: ['8.5', '8.6']
     steps:
       - uses: actions/checkout@v7
 
