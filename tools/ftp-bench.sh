@@ -25,7 +25,7 @@ mapfile -t FILES < <(find public -type f | sort)
 BYTES=$(find public -type f -printf '%s\n' | awk '{s+=$1} END {print s}')
 echo "payload: ${#FILES[@]} files, $BYTES bytes"
 
-now_ms() { date +%s%3N; }
+now_ms() { echo $(( ${EPOCHREALTIME//[!0-9]/} / 1000 )); }
 RESULTS=()
 record() { # $1 = label, $2 = start ms, $3 = rc
     local ms=$(( $(now_ms) - $2 ))

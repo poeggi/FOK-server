@@ -78,7 +78,8 @@ jobs:
           # wrong tree - or, as it did, no tree at all.
           git show origin/main:tools/deploy.sh > tools/zz-deploy-main.sh
           git show bff65ab:tools/deploy.sh     > tools/zz-deploy-prev.sh  # before the rewrite
-          run() { local t; t=$(date +%s%3N); "$@"; echo "  ^^ $(( $(date +%s%3N) - t )) ms"; }
+          ms() { echo $(( ${EPOCHREALTIME//[!0-9]/} / 1000 )); }
+          run() { local t; t=$(ms); "$@"; echo "  ^^ $(( $(ms) - t )) ms"; }
           pair() {
             echo "--- $1: cold, the whole tree ---"
             run env DEPLOY_FULL=1 bash "$2" staging
@@ -108,12 +109,13 @@ jobs:
           FOK_ADMIN_USER: ${{ secrets.FOK_ADMIN_USER }}
           FOK_ADMIN_PASS: ${{ secrets.FOK_ADMIN_PASS }}
         run: |
+          ms() { echo $(( ${EPOCHREALTIME//[!0-9]/} / 1000 )); }
           run() {
-            local t rc; t=$(date +%s%3N)
+            local t rc; t=$(ms)
             "$@" > /tmp/smoke.out 2>&1 && rc=0 || rc=$?
             grep -E 'tunnel|FAIL' /tmp/smoke.out || true
             tail -2 /tmp/smoke.out
-            echo "  ^^ $(( $(date +%s%3N) - t )) ms  (exit $rc)"
+            echo "  ^^ $(( $(ms) - t )) ms  (exit $rc)"
           }
           echo "--- through the keep-alive tunnel ---"
           run bash test/smoke.sh

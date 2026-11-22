@@ -102,6 +102,15 @@ ROOT=$(pwd)
 # it is housekeeping, not a secret.
 MANIFEST='.htdeploy-manifest'
 
+# Bash's own clock, never `date +%s%3N`: uutils date ignores the width.
+ms() { echo $(( ${1//[!0-9]/} / 1000 )); }
+
+# ---- the upload mark: run by lftp once every upload landed -----------------
+if [ "${1:-}" = '--mark' ]; then
+    echo "$EPOCHREALTIME" > "$2"
+    exit 0
+fi
+
 # ---- planner: run by lftp from inside the session --------------------------
 # Reads the manifest the `get` just fetched and writes the commands that
 # depend on it. It writes the plan only once it is complete, so if this dies
@@ -196,7 +205,7 @@ if [ "${1:-}" = '--plan' ]; then
     # the clock rather than an empty file, which costs nothing and splits the
     # run into its two phases without a single extra round trip - so a deploy
     # that got slower says which half got slower.
-    p+="!date +%s%3N > $mark"$'\n'
+    p+="!bash $ROOT/tools/deploy.sh --mark $mark"$'\n'
 
     mapfile -t HAVE < <(changed_in src)
     prev=''
@@ -255,7 +264,7 @@ trap 'rm -f "$mf_local" "$mf_remote" "$plan" "$plan.part" "$status" "$mark"' EXI
 # The plan and the mark must be absent for their existence to mean anything.
 rm -f "$mf_remote" "$plan" "$mark"
 
-t0=$(date +%s%3N)
+t0=$(ms "$EPOCHREALTIME")
 script=''
 if [ "${DEPLOY_FULL:-0}" = 1 ]; then
     echo "DEPLOY_FULL set, treating the whole tree as changed"
@@ -287,7 +296,8 @@ if [ "$nchanged" -eq 0 ]; then
     echo "Deployed public/ to [${prefix:-live}] (all $total files identical, no change)"
 else
     read -r tmark < "$mark"
-    end=$(date +%s%3N)
+    tmark=$(ms "$tmark")
+    end=$(ms "$EPOCHREALTIME")
     secs() { printf '%d.%d' "$(( $1 / 1000 ))" "$(( $1 % 1000 / 100 ))"; }
     printf 'Deployed public/ to [%s] (%s of %s files, %s swapped; %ss up, %ss swap)\n' \
         "${prefix:-live}" "$nchanged" "$total" "$nswap" \

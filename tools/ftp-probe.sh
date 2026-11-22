@@ -42,7 +42,7 @@ cd "$(dirname "$0")/.."
 : "${FTP_HOST:?}" "${FTP_USER:?}" "${FTP_PASS:?}"
 prefix='staging/'
 
-now_ms() { date +%s%3N; }
+now_ms() { echo $(( ${EPOCHREALTIME//[!0-9]/} / 1000 )); }
 log() { printf '\n===== %s =====\n' "$*"; }
 lftp_run() { LFTP_PASSWORD="$FTP_PASS" lftp --env-password -u "$FTP_USER" "$FTP_HOST" -e "
     set ftp:ssl-force true;

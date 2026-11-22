@@ -36,7 +36,7 @@ BASE="${SMOKE_BASE%/}"
 # back - the cheapest request that still runs server code.
 EP="/api/hello.php"
 
-now_ms() { date +%s%3N; }
+now_ms() { echo $(( ${EPOCHREALTIME//[!0-9]/} / 1000 )); }
 report() { printf '  %-42s %6d ms  %4d ms each\n' "$1" "$2" "$((${2} / N))"; }
 
 up="${BASE#*://}"; origin="${BASE%%://*}://${up%%/*}"

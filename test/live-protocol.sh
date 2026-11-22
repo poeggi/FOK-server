@@ -105,8 +105,10 @@ expect "api contract is major 5" '"api":"5.' "$V"
 hdr=$(curl -s -o /dev/null -D - "$BASE/api/t.txt" | tr 'A-Z' 'a-z')
 expect "clock source stamps the arrival time" 'x-fok-t: t=' "$hdr"
 srv_us=$(echo "$hdr" | grep -oE 'x-fok-t: t=[0-9]+' | grep -oE '[0-9]+$')
-skew=$(( ${srv_us:-0} / 1000 - $(date +%s%3N) ))
-now_ms() { echo $(( $(date +%s%3N) + skew )); }
+# Bash's own clock, never `date +%s%3N`: uutils date ignores the width.
+local_ms() { echo $(( ${EPOCHREALTIME//[!0-9]/} / 1000 )); }
+skew=$(( ${srv_us:-0} / 1000 - $(local_ms) ))
+now_ms() { echo $(( $(local_ms) + skew )); }
 start_req() { # id peer epoch reason pts
     curl -s -X POST -H 'Content-Type: application/json' \
         -d "{\"id\":\"$1\"$(jt "$1"),\"peer\":\"$2\",\"epoch\":$3,\"reason\":\"$4\",\"pts\":$5}" "$BASE/api/start.php"

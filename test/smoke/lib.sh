@@ -237,8 +237,11 @@ srv_ms() {
     local us
     us=$(curl -s -o /dev/null -D - "$BASE/api/t.txt" | tr 'A-Z' 'a-z' \
         | grep -oE 'x-fok-t: t=[0-9]+' | grep -oE '[0-9]+$')
-    if [ -n "$us" ]; then echo $(( us / 1000 )); else date +%s%3N; fi
+    if [ -n "$us" ]; then echo $(( us / 1000 )); else local_ms; fi
 }
+# This machine's clock in ms. Bash's own, never `date +%s%3N`: uutils date
+# (the Ubuntu 26.04 runners) ignores the width and prints all nine digits.
+local_ms() { echo $(( ${EPOCHREALTIME//[!0-9]/} / 1000 )); }
 
 # A start carries a sync proof (pts) in server-clock ms. Rather than read
 # the clock for every one, learn the client<->server skew ONCE and then
@@ -247,8 +250,8 @@ srv_ms() {
 # Millisecond-resolution local clock; the stamp is taken on arrival, so
 # the round trip biases SKEW negative and a computed pts lands just in the
 # PAST - never the future the sync gate rejects.
-SKEW=$(( $(srv_ms) - $(date +%s%3N) ))
-now_ms() { echo $(( $(date +%s%3N) + SKEW )); }
+SKEW=$(( $(srv_ms) - $(local_ms) ))
+now_ms() { echo $(( $(local_ms) + SKEW )); }
 start_req_private() { # id peer epoch reason pts
     curl -s -X POST -H 'Content-Type: application/json' \
         -d "{\"id\":\"$1\"$(jt "$1"),\"peer\":\"$2\",\"epoch\":$3,\"reason\":\"$4\",\"pts\":$5,\"duel_private\":true}" \
