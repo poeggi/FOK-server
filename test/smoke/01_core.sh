@@ -119,10 +119,13 @@ R=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application
     --data-binary "@$DATA/big.json" "$BASE/api/hello.php")
 expect "oversized request body rejected with 413" '413' "$R"
 # Without a Content-Length only reading tells the size, and the body is read
-# to its end before the refusal (Util::rawBody).
-R=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-    -H 'Transfer-Encoding: chunked' --data-binary "@$DATA/big.json" "$BASE/api/hello.php")
-expect "oversized chunked body rejected with 413" '413' "$R"
+# to its end before the refusal (Util::rawBody). Local only: the remote run's
+# keep-alive tunnel decides how a chunked body reaches the host.
+if [ "$REMOTE" -eq 0 ]; then
+    R=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+        -H 'Transfer-Encoding: chunked' --data-binary "@$DATA/big.json" "$BASE/api/hello.php")
+    expect "oversized chunked body rejected with 413" '413' "$R"
+fi
 # A multipart body is never JSON: it reads as an empty body.
 R=$(curl -s -X POST -F "id=$ID1" "$BASE/api/hello.php")
 expect "multipart body reads as empty" '"error":"invalid id"' "$R"
