@@ -27,7 +27,9 @@ jobs:
           # the php -S smoke run both need it enabled off the web SAPI too.
           ini-values: apc.enable_cli=1
           coverage: none
-          # The floor is a patch release: always the newest patch.
+        # The floor is a patch release: always the newest patch.
+        # setup-php reads this from the environment, not from `with`.
+        env:
           update: true
 
       - name: Checks (syntax, ASCII, secrets, consistency, unit, smoke)

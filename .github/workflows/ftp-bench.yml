@@ -47,8 +47,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # The runner's Google Chrome apt source goes first, as in ci.yml: a hash
+      # mismatch on that mirror fails apt-get update for every package.
       - name: Install lftp
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/google-chrome*
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
       - name: Probe (where does the time go)
         if: ${{ !inputs.deploy && !inputs.smoke && !inputs.cleanup }}
         env:
