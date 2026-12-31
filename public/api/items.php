@@ -10,15 +10,13 @@ require_once __DIR__ . '/../src/Ledger.php';
 
 /**
  * The item registry: server-authoritative ownership of item instances (see
- * docs/API.md and the Items / Ledger classes). One POST endpoint, four
+ * docs/API.md and the Items / Ledger classes). One POST endpoint, three
  * actions, always {"id": "8-hex", "action": "..."} plus the action's fields.
  *
  *   list  {id}
  *         -> {ok, items:[{uid, item_id, seq}, ...]}
  *   mint  {id, item_id, origin:"box"|"shop"}
  *         -> {ok, uid, seq}            429 {ok:false} when over the hourly cap
- *   seed  {id, items:["item_id", ...]}   one-time legacy grandfather
- *         -> {ok, items:[{uid, item_id}, ...]}
  *   claim {id, mid, uid, from, to, tick, seq, ws_digest, my_tag, peer_tag?}
  *         -> {ok, seq, state:"confirmed"|"settled"|"held"} on success;
  *            a rejection is {ok:false, error} with a 4xx code, and the
@@ -44,7 +42,7 @@ if (!Util::isValidId($id)) {
 Util::noteCaller($id);
 Ident::require($id, Ident::read($body)[1], Util::clientIp());
 $action = $body['action'] ?? null;
-if (!in_array($action, ['list', 'mint', 'seed', 'claim'], true)) {
+if (!in_array($action, ['list', 'mint', 'claim'], true)) {
     Util::fail('invalid action');
 }
 Util::noteAction($action);
@@ -95,17 +93,6 @@ if ($action === 'mint') {
     }
     items_maybe_truncate();
     Util::jsonOut(['ok' => true, 'uid' => $res['uid'], 'seq' => $res['seq']]);
-}
-
-if ($action === 'seed') {
-    $items = $body['items'] ?? null;
-    if (!is_array($items)) {
-        Util::fail('invalid items');
-    }
-    Presence::touch($id, Util::clientIp());
-    $owned = Items::seed($id, array_values($items));
-    items_maybe_truncate();
-    Util::jsonOut(['ok' => true, 'items' => $owned]);
 }
 
 // action === 'claim'

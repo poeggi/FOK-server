@@ -191,7 +191,7 @@ a player id carries the identity token that proves it.
                       BEGINS (first/rematch; the halts within a run are
                       settled P2P); also hands each peer the match id + its
                       own secret, and is where a duel is announced
-        items.php     item registry: list/mint/seed/claim - server-owned
+        items.php     item registry: list/mint/claim - server-owned
                       item ownership, transfers attested by both peers
         turn.php      TURN credentials for a duel no direct path can
                       carry: minted per player, capped per 30 days
@@ -553,13 +553,11 @@ host-level. If this outgrows shared hosting, fix workers first.
          CALLER'S OWN attestation secret, for item claims below; one
          match spans the whole duel and each side gets only its own
          secret. q_ms is this request's own queue wait.
-    POST /api/items.php  {"id":"cafe0001","action":"list|mint|seed|claim",...}
+    POST /api/items.php  {"id":"cafe0001","action":"list|mint|claim",...}
       -> list  {"ok":true,"items":[{"uid":"<32-hex>","item_id":"crown",
                                     "seq":n},...]}
       -> mint  {"id","action":"mint","item_id":"crown","origin":"box|shop"}
                -> {"ok":true,"uid":"<32-hex>","seq":0}   429 over the cap
-      -> seed  {"id","action":"seed","items":["crown",...]}   one-time
-               -> {"ok":true,"items":[{"uid":"...","item_id":"..."},...]}
       -> claim {"id","action":"claim","mid","uid","from","to","tick","seq",
                 "ws_digest","my_tag","peer_tag"?}
                -> {"ok":true,"seq":n,"state":"confirmed|settled|held"}

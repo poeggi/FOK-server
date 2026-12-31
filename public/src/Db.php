@@ -11,7 +11,7 @@ require_once __DIR__ . '/Load.php';
 final class Db
 {
     // Highest step of the migration ladder below.
-    private const SCHEMA_VERSION = 55;
+    private const SCHEMA_VERSION = 56;
 
     private static ?PDO $pdo = null;
     private static float $bootUs = 0.0;
@@ -972,6 +972,9 @@ final class Db
             // The player who has not asked for the match's start yet, ''
             // once both have (see Items::joinMatch).
             $pdo->exec("ALTER TABLE matches ADD COLUMN waits TEXT NOT NULL DEFAULT ''");
+        }
+        if ($v < 56) {
+            $pdo->exec('ALTER TABLE players DROP COLUMN items_seeded');
         }
         // Only ever written when a step actually ran: this is a WRITE, and
         // every request goes through here - including the long polls that

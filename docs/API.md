@@ -1782,8 +1782,8 @@ server-side, which is future work and a later contract.
   by exactly one per settled transfer; a client echoes the value it last
   read, which is how the server detects a stale or racing claim.
 
-All four actions are POST to the same endpoint, always
-`{"id": "<8-hex>", "action": "list|mint|seed|claim", ...}`.
+All three actions are POST to the same endpoint, always
+`{"id": "<8-hex>", "action": "list|mint|claim", ...}`.
 
 ### list - what a player owns
 
@@ -1807,23 +1807,6 @@ Creates one fresh instance owned by `id`, at seq 0. `origin` is `box` or
 boundary, so capped per player per hour (`mint_max_per_hour`, default 60,
 admin-configurable); over the cap answers 429. Normal play never reaches
 it; on 429 stop and retry later rather than hammering.
-
-### seed - the one-time grandfather
-
-    POST /api/items.php {"id":"c0ffee42", "action":"seed",
-                         "items":["crown","hat","neon_1"]}
-      -> {"ok":true, "items":[{"uid":"<32-hex>","item_id":"crown"}, ...]}
-
-Mints instances for what a player owned before the item registry existed,
-so a wardrobe kept in the client's own config survives ownership moving
-server-side. Call it ONCE, the first time the client talks to the
-registry for this player, then use list from then on.
-
-It is ONE-TIME and IDEMPOTENT per player: the first call mints, every
-later call simply returns the current wardrobe unchanged. A retry after a
-timeout therefore never double-mints - the guard is a server-side flag on
-the player, not a client promise. Invalid and duplicate `item_id`s are
-dropped silently and at most 128 instances are seeded.
 
 ### claim - report a transfer
 

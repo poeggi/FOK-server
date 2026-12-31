@@ -30,7 +30,6 @@ itemscode() { # like items, but prints the HTTP status instead
 # and yields an empty string the caller can report on.
 field() { echo "$1" | grep -oE "\"$2\":\"[0-9a-f]{32}\"" | head -1 | cut -d'"' -f4 || true; }
 firstuid() { field "$1" uid; }
-uidcount() { echo "$1" | grep -o '"uid"' | wc -l | tr -d ' ' || true; }
 mint() { # mint <id> <item_id> <origin>
     items "{\"id\":\"$1\"$(jt "$1"),\"action\":\"mint\",\"item_id\":\"$2\",\"origin\":\"$3\"}"
 }
@@ -53,35 +52,8 @@ expect "registry rejects a malformed id" '"error":"invalid id"' "$R"
 R=$(items "{\"id\":\"$ID1\"$(jt "$ID1"),\"action\":\"nope\"}")
 expect "registry rejects an unknown action" '"error":"invalid action"' "$R"
 
-# --- The one-time legacy amnesty. Everyone playing today owns items the
-# registry has never heard of, so the first client to ask gets them minted -
-# once, and never again however often it asks.
 R=$(items "{\"id\":\"$ID1\"$(jt "$ID1"),\"action\":\"list\"}")
 expect "a player with no instances lists an empty wardrobe" '"items":[]' "$R"
-R=$(items "{\"id\":\"$ID1\"$(jt "$ID1"),\"action\":\"seed\",\"items\":[\"cap\",\"scarf\",\"cap\",\"NOT AN ID\"]}")
-expect "the legacy seed grandfathers what the client already owned" '"item_id":"cap"' "$R"
-expect "the legacy seed keeps the second id too" '"item_id":"scarf"' "$R"
-N=$(uidcount "$R")
-if [ "$N" -eq 2 ]; then
-    echo "ok   seeding dedupes repeats and drops malformed ids"
-else
-    echo "FAIL seed minted $N instances, expected 2: $R"
-    fail=1
-fi
-R=$(items "{\"id\":\"$ID1\"$(jt "$ID1"),\"action\":\"seed\",\"items\":[\"jetpack\"]}")
-if echo "$R" | grep -q 'jetpack'; then
-    echo "FAIL a second seed minted more items: $R"
-    fail=1
-else
-    echo "ok   the amnesty is one-time: a second seed mints nothing"
-fi
-N=$(uidcount "$R")
-if [ "$N" -eq 2 ]; then
-    echo "ok   a repeated seed just returns the same wardrobe"
-else
-    echo "FAIL re-seed returned $N instances, expected 2: $R"
-    fail=1
-fi
 
 # --- Minting. Client-trusted for now (the coin economy is client-side), so
 # the guards here are shape and rate, not proof.
@@ -97,7 +69,7 @@ else
 fi
 R=$(mint "$ID1" 'NOT AN ID' box)
 expect "mint rejects a malformed item_id" '"error":"invalid item_id"' "$R"
-# 'legacy' is the server's own amnesty origin: a client must not be able to
+# 'legacy' is the origin of instances older than the registry: a client must not be able to
 # claim its items came in that way.
 R=$(mint "$ID1" crown legacy)
 expect "a client cannot mint under the legacy origin" '"error":"invalid origin"' "$R"

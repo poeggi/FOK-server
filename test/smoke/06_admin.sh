@@ -158,7 +158,7 @@ else
     # table is only ever COUNTed here: a per-duel attestation secret must
     # never reach the dashboard, let alone a browser.
     R=$(curl -s -b "$COOKIES" "$BASE/admin/api.php?action=items")
-    expect "registry card totals the instances" "$(strict '"items_total":7')" "$R"
+    expect "registry card totals the instances" "$(strict '"items_total":5')" "$R"
     expect "and the transfers they have been through" "$(strict '"transfers":2')" "$R"
     expect "registry card counts the frozen ones" '"items_frozen":' "$R"
     expect "registry card counts open matches" '"matches_open":' "$R"

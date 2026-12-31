@@ -60,8 +60,9 @@ hello's `friends` id list and its status maps; start.php's in-run
 reasons, resync and start_pair_skew_ms; the `chat` signal type;
 stats.php and the pstats table; net.php; version.php (api/version.txt
 replaces it) and any demand that a client check the version; time.php
-(api/t.txt is the clock); hello pace fields other than `hold`
-(pace_hello_ms, pace_gap_ms, a jitter); the HTTP relay (turn.md); any
+(api/t.txt is the clock); the items `seed` action; hello pace fields
+other than `hold` (pace_hello_ms, pace_gap_ms, a jitter); the HTTP relay
+(turn.md); any
 request without the identity token, a GET form of poll.php or
 backup.php, backup.php's `token` alias or mint (identity.md).
 

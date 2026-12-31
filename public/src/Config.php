@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // Implementation version: bumps with every release.
-const FOK_SERVER_VERSION = '2.0.7';
+const FOK_SERVER_VERSION = '2.0.8';
 // The oldest PHP this release runs on, raised by hand. Below it nothing
 // runs (see the refusal under the log pin).
 const FOK_PHP_MIN = '8.5.14';

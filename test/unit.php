@@ -1613,7 +1613,6 @@ ok($res['error'] === 'tag invalid'
     'nor does a forged tag freeze the item');
 ok(Items::joinMatch($idb, $mw['mid'], 'aa11aa11') === $mw['sec_a'], 'the other player joins and gets its own secret');
 ok($lone()['state'] === 'held' && $lone()['state'] === 'settled', 'from then on the grace decides');
-Settings::set('claim_grace_ms', 60000);
 $idb->prepare('DELETE FROM items WHERE uid = ?')->execute([$uw]);
 Settings::set('claim_grace_ms', 60000);
 
@@ -1792,13 +1791,6 @@ $view = (array)AdminData::item($u4)['names'];
 ok(($view['aa11aa11'] ?? null) === 'srv-CI-alice',
     'so an instance names everyone its ledger still mentions');
 
-// The legacy amnesty: one-time and idempotent.
-Presence::touch('cc33cc33', '1.2.3.4');
-ok(count(Items::seed('cc33cc33', ['cap', 'cap', 'NOT AN ID', 'scarf'])) === 2,
-    'the legacy seed dedupes repeats and drops malformed ids');
-ok(count(Items::seed('cc33cc33', ['jetpack'])) === 2,
-    'the amnesty is one-time: a second seed mints nothing');
-
 // Minting is client-trusted, so it is capped per hour rather than proved.
 Settings::set('mint_max_per_hour', 1);
 ok(isset(Items::mint('cc33cc33', 'boots', 'box')['uid']), 'the first mint of the hour goes through');
@@ -1914,6 +1906,7 @@ $half->exec('ALTER TABLE players ADD COLUMN accept_until INTEGER NOT NULL DEFAUL
 $half->exec("ALTER TABLE vault ADD COLUMN token_hash TEXT NOT NULL DEFAULT ''");
 $half->exec('ALTER TABLE matches ADD COLUMN closed INTEGER NOT NULL DEFAULT 0');
 $half->exec('ALTER TABLE matches DROP COLUMN waits');
+$half->exec('ALTER TABLE players ADD COLUMN items_seeded INTEGER NOT NULL DEFAULT 0');
 $half->exec('PRAGMA user_version = 50');
 $half = null;
 $threw = false;

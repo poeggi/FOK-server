@@ -16,7 +16,7 @@
 # against production.
 #
 # delete_player is the only path that clears item instances: the public API's
-# four actions are list|mint|seed|claim with no delete, while the admin
+# three actions are list|mint|claim with no delete, while the admin
 # delete_player drops the player row and then its instances, precisely so they
 # are not stranded with an owner that no longer exists. The hash-chained ledger
 # rows stay behind on purpose - it is append-only audit, it is never read to

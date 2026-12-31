@@ -34,15 +34,12 @@ final class Items
     private const HEX32_RE = '/^[0-9a-f]{32}$/';
     // 16 lowercase hex - a truncated HMAC tag.
     private const TAG_RE = '/^[0-9a-f]{16}$/';
-    // Where a mint may come from. A client may only assert box/shop; legacy
-    // is the one-time grandfather and admin is operator-minted. Public so the
-    // endpoint validates an origin against the one authoritative list.
+    // Where a mint may come from. Public so the endpoint validates an origin
+    // against the one authoritative list.
     public const CLIENT_ORIGINS = ['box', 'shop'];
     // A ws_digest is an opaque client hash; bound so a claim body stays small.
     // Public for the same reason - the endpoint shape-checks against it.
     public const WS_DIGEST_MAX = 256;
-    // Ceiling on how many items one legacy grandfather may seed at once.
-    private const SEED_MAX = 128;
 
     public static function isValidUid(mixed $v): bool
     {
@@ -271,92 +268,6 @@ final class Items
                 throw $e;
             }
         });
-    }
-
-    /**
-     * One-time legacy grandfathering: mint instances for what a player
-     * already claims to own, origin 'legacy', logged to the ledger as a mint
-     * so the amnesty is auditable. Guarded by players.items_seeded and done in
-     * a transaction, so a retry after a timeout never double-mints - a client
-     * that has already seeded just gets its current wardrobe back.
-     *
-     * @param list<string> $clientItems
-     * @return list<array{uid:string,item_id:string}>
-     */
-    public static function seed(string $id, array $clientItems): array
-    {
-        $db = Db::get();
-        // The guard is read before the lock. Every launch of an enrolled
-        // client asks again, and all but the very first have nothing to do -
-        // so only a real first seed queues for the writer, and the rest are a
-        // read on a table nobody is blocked by.
-        if (self::seeded($db, $id)) {
-            return self::wardrobe($id);
-        }
-        $now = Util::nowMs();
-        // Re-runnable: a lost race for the writer rolls everything back and
-        // the guard is read again under the lock on the next attempt.
-        Db::retry(static function () use ($db, $id, $clientItems, $now): void {
-            $db->exec('BEGIN IMMEDIATE');
-            try {
-                // Read again under the lock. The unlocked look only
-                // established that there was work to do; two launches
-                // arriving together would otherwise both mint the same
-                // amnesty.
-                if (!self::seeded($db, $id)) {
-                    $ids = [];
-                    foreach ($clientItems as $item) {
-                        if (self::isValidItemId($item) && !in_array($item, $ids, true)) {
-                            $ids[] = $item;
-                        }
-                        if (count($ids) >= self::SEED_MAX) {
-                            break;
-                        }
-                    }
-                    foreach ($ids as $item) {
-                        $uid = self::newId();
-                        $db->prepare(
-                            'INSERT INTO items (uid, item_id, owner, seq, origin, minted, frozen)
-                             VALUES (?, ?, ?, 0, ?, ?, 0)'
-                        )->execute([$uid, $item, $id, 'legacy', $now]);
-                        Ledger::append($db, 'mint', $uid, '', $id, '', 0, $now);
-                    }
-                    $db->prepare('UPDATE players SET items_seeded = 1 WHERE id = ?')->execute([$id]);
-                }
-                $db->exec('COMMIT');
-            } catch (Throwable $e) {
-                if ($db->inTransaction()) {
-                    $db->exec('ROLLBACK');
-                }
-                throw $e;
-            }
-        });
-        return self::wardrobe($id);
-    }
-
-    // Has this player's one-time amnesty already been granted?
-    private static function seeded(PDO $db, string $id): bool
-    {
-        $st = $db->prepare('SELECT items_seeded FROM players WHERE id = ?');
-        $st->execute([$id]);
-        $seeded = (int)$st->fetchColumn();
-        $st->closeCursor();
-        return $seeded !== 0;
-    }
-
-    /**
-     * What seed() answers with either way: the player's wardrobe as the seed
-     * reply shapes it (see docs/API.md).
-     *
-     * @return list<array{uid:string,item_id:string}>
-     */
-    private static function wardrobe(string $id): array
-    {
-        $out = [];
-        foreach (self::owned($id) as $r) {
-            $out[] = ['uid' => $r['uid'], 'item_id' => $r['item_id']];
-        }
-        return $out;
     }
 
     // ---- The claim: the one path that moves ownership --------------------
