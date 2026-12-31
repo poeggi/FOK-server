@@ -212,6 +212,9 @@ fi
 if [ "$ADMIN" -eq 1 ]; then
     setting friend_rate_interval 0
     setting friend_rate_burst 1000000
+    # A fast box runs the whole suite inside one minute, which is more traffic
+    # than the alert allows, and 06_admin.sh asserts an empty alert list.
+    setting alert_req_per_min 1000000
     # The tournament sweep gate is an apcu_add with the setting as its TTL,
     # and apcu_add never renews a key that exists. With the default 30 s every
     # part below re-takes it at some unknowable moment, and 09_sweep.sh's

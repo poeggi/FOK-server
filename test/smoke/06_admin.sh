@@ -565,11 +565,12 @@ else
     R=$(curl -s -b "$COOKIES" "$BASE/admin/api.php?action=settings")
     expect "the tournament cap answers its own default" \
         "\"key\":\"tournament_max_players\",\"value\":$D,\"default\":$D" "$R"
-    # The friend-request throttle lib.sh switched off for the whole suite
-    # goes back to its defaults the same way, or a persistent install keeps
-    # two override rows and its anti-probe guard stays off between runs.
+    # The friend-request throttle and the traffic alert lib.sh switched off
+    # for the whole suite go back to their defaults the same way, or a
+    # persistent install keeps the override rows and stays without both.
     setting friend_rate_interval 1
     setting friend_rate_burst 10
+    setting alert_req_per_min 600
     # The HTTP relay is not deployed, and the dashboard
     # says nothing about it: no setting, no gauge.
     R=$(curl -s -b "$COOKIES" "$BASE/admin/api.php?action=settings")
