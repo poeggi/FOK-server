@@ -126,8 +126,7 @@ hex-DECODE the secret to 16 raw bytes, and an UNPADDED decimal tick.
 - A claim whose uid is registered to somebody else is a STALE WARDROBE
   (restored backup or unsynced loss): Alerts::note, nothing moves, never
   frozen; the client drops it at its next list.
-- `matches.closed` is written by nothing. Whether a match is live is
-  DERIVED from the duel heartbeat (Items::MATCH_LIVE_DUEL), because a bye
+- Whether a match is live is DERIVED from the duel heartbeat (Items::MATCH_LIVE_DUEL), because a bye
   never reaches the server. `ledger` is audit-only.
 - LIMIT: minting is client-trusted. Items are conserved and auditable,
   NOT unforgeable; never describe or extend the registry as

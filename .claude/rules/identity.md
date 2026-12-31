@@ -47,9 +47,8 @@ reset call Presence::setTok, so a live entry never lags the row.
 
 ## The vault, and the token off the request line
 
-Vault.php stores and hands back; it judges nothing. vault.token_hash is
-dead: nothing writes or reads it. Db::adoptVault stays: the schema 49
-step calls it.
+Vault.php stores and hands back; it judges nothing. Db::adoptVault stays:
+the schema 49 step calls it.
 
 Every request that names an id is a POST with `tok` in the body. A GET
 query is the request line, and the host's Apache access log records it

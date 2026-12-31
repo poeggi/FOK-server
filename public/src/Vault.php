@@ -8,8 +8,6 @@ require_once __DIR__ . '/Db.php';
  * docs/API.md), one row per id. Who may read or replace it is the identity
  * token's question, answered in front of every call here (see Ident and
  * api/backup.php): the vault stores and hands back, and never judges.
- *
- * The token_hash column is dead: nothing writes or reads it.
  */
 final class Vault
 {

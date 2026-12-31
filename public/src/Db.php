@@ -11,7 +11,7 @@ require_once __DIR__ . '/Load.php';
 final class Db
 {
     // Highest step of the migration ladder below.
-    private const SCHEMA_VERSION = 53;
+    private const SCHEMA_VERSION = 54;
 
     private static ?PDO $pdo = null;
     private static float $bootUs = 0.0;
@@ -959,6 +959,14 @@ final class Db
             // alert types; the rows they left would stay on the Alerts
             // card, an unseen one for ever.
             $pdo->exec("DELETE FROM alerts WHERE type IN ('relay', 'relay-used')");
+        }
+        if ($v < 54) {
+            // Columns nothing writes or reads.
+            $pdo->exec('DROP INDEX IF EXISTS idx_players_net_seen');
+            $pdo->exec('ALTER TABLE players DROP COLUMN ipnet');
+            $pdo->exec('ALTER TABLE players DROP COLUMN accept_until');
+            $pdo->exec('ALTER TABLE vault DROP COLUMN token_hash');
+            $pdo->exec('ALTER TABLE matches DROP COLUMN closed');
         }
         // Only ever written when a step actually ran: this is a WRITE, and
         // every request goes through here - including the long polls that

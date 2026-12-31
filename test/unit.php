@@ -1022,21 +1022,6 @@ ok(Ident::verify('1d000001', $tokA2, $IP) === 200, 'while the new one proves the
 Presence::forget('1d000001');
 ok($identRow('1d000001') !== null, 'forget keeps the binding: the id comes back with its client');
 
-// The vault copy (schema 49): an enrolled vault token is the identity token.
-$tokV = bin2hex(random_bytes(16));
-Db::get()->prepare("INSERT INTO vault (id, payload, token_hash, updated) VALUES ('1d000002', 'blob', ?, 1700000000)")
-    ->execute([hash('sha256', $tokV)]);
-Db::get()->exec("INSERT INTO vault (id, payload, token_hash, updated) VALUES ('1d000003', 'blob', '', 1700000000)");
-ok(Db::adoptVault(Db::get()) === 1, 'the copy takes every enrolled vault token');
-ok(Db::adoptVault(Db::get()) === 0, 'and is idempotent');
-$row = $identRow('1d000002');
-ok($row !== null && $row['bound_at'] === 1700000000 && $row['bound_ip'] === '', 'a copied row is bound at the vault time, from nowhere');
-ok($identRow('1d000003') === null, 'a reset vault token is not copied');
-Ident::flush();
-ok(Ident::verify('1d000002', null, $IP) === 401, 'a copied id refuses a request without its token');
-ok(Ident::verify('1d000002', $tokV, $IP) === 200, 'and the vault token proves it');
-ok(Ident::register('1d000002', true, $tokV, $IP)['code'] === 200, 'on a hello too');
-
 // A late bind: a hello binding an id somebody registered long ago.
 Presence::touch('1d000006', $IP);
 Db::get()->exec("UPDATE players SET first_seen = first_seen - 3 * 86400 WHERE id = '1d000006'");
@@ -1896,6 +1881,10 @@ Db::close();
 gc_collect_cycles();
 $half = new PDO('sqlite:' . FOK_DB_FILE, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $half->exec('ALTER TABLE players DROP COLUMN client');
+$half->exec("ALTER TABLE players ADD COLUMN ipnet TEXT NOT NULL DEFAULT ''");
+$half->exec('ALTER TABLE players ADD COLUMN accept_until INTEGER NOT NULL DEFAULT 0');
+$half->exec("ALTER TABLE vault ADD COLUMN token_hash TEXT NOT NULL DEFAULT ''");
+$half->exec('ALTER TABLE matches ADD COLUMN closed INTEGER NOT NULL DEFAULT 0');
 $half->exec('PRAGMA user_version = 50');
 $half = null;
 $threw = false;
@@ -1915,6 +1904,9 @@ $half->exec('ALTER TABLE players DROP COLUMN platform');
 $half = null;
 ok((int)Db::get()->query('PRAGMA user_version')->fetchColumn() === Db::schemaVersion(),
     'and the next request runs it from the start');
+$cols = array_column(Db::get()->query('PRAGMA table_info(players)')->fetchAll(), 'name');
+ok(in_array('client', $cols, true) && !in_array('ipnet', $cols, true),
+    'to the newest shape, the dead columns gone');
 apcu_store(FOK_APCU_NS . 'ev:ZZZZ', ['x'], 300);
 apcu_store(FOK_APCU_NS . 'bl:aaaaaaaa', ['bbbbbbbb'], 300);
 Backup::restore(FOK_BACKUP_DIR . '/' . $name);

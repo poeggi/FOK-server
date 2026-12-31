@@ -192,8 +192,7 @@ final class Items
      * from the duel heartbeat, never from a stored flag: the server does not
      * reliably learn that a match ended, so a flag is only ever set for the
      * endings that happen to pass through signaling and the count reads high
-     * for every P2P bye - which is all of them. The `closed` column it
-     * replaces is left in the schema and written by nothing.
+     * for every P2P bye - which is all of them.
      */
     public static function openMatches(PDO $db): int
     {
