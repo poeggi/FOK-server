@@ -1505,7 +1505,7 @@ a friendship is a statement of the two players it names.
 What a store asks of an app whose players see each other: a filter on
 what they write, a way to block one another, a way to report, and an
 operator who reads the reports. Three verbs on friend.php and one rule
-on hello, all taking the strict proof (a bound id and its `tok`).
+on hello.
 
 BLOCK. `block` ends any friendship or pending request between the two
 (the other side gets the 'friend' `{event: "expired"}` signal it already
@@ -1904,7 +1904,8 @@ On success the reply carries the instance's new `seq` and a `state`:
 - `held` - a GAIN claim (`to` == caller) with no valid `peer_tag` yet. The
   item does NOT move and `seq` is unchanged. The claim is parked and
   becomes settleable after `claim_grace_ms` (default 60 s,
-  admin-configurable) provided nothing contradicts it. Send the SAME claim
+  admin-configurable) provided nothing contradicts it and BOTH players
+  asked start.php for this match. Send the SAME claim
   again once you have the peer's tag (it then answers `confirmed`), or
   again after the grace has passed (it then answers `settled`). This delay
   is deliberate: a one-sided "I gained it" must wait for either the peer's
@@ -1922,7 +1923,7 @@ Failures are `{"ok":false,"error":"..."}` with a 4xx status:
 | 409 | `lost race, re-read` | another claim moved the item first. Re-`list` and retry |
 | 409 | `counterfeit` | the claim names a non-owner as `from`: a stale wardrobe, typically a restored backup or an item lost in a duel the client has not synced since. Nothing moves, the instance stays where the registry has it and is never frozen, and the client drops it at its next `list`. Logged, not alerted |
 | 409 | `no such item` | a uid the server never minted. Alerts the operator |
-| 409 | `tag invalid` | a well-formed `peer_tag` that does NOT verify: provable tampering. The operator is alerted, and the instance is FROZEN when one of the two players owns it |
+| 409 | `tag invalid` | a well-formed `peer_tag` that does NOT verify: provable tampering. The operator is alerted, and the instance is FROZEN when one of the two players owns it and both asked for the match's start |
 | 409 | `contradiction` | another claim for the same (mid, uid, tick) asserts a DIFFERENT direction. Impossible honestly - one moment has one outcome - so the instance is FROZEN and the operator alerted |
 | 409 | `item frozen` | the instance was frozen by an earlier dispute and can no longer transfer at all |
 

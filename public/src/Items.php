@@ -89,19 +89,19 @@ final class Items
      * Mints a match for the ordered pair and returns its row. Called from
      * inside the start transaction (see Starts::request), so it inherits the
      * epoch idempotence: the first peer mints, the second reads the mid off
-     * the start row.
+     * the start row. $waits is the player who has not asked for the start.
      *
      * @return array{mid:string, sec_a:string, sec_b:string}
      */
-    public static function openMatch(PDO $db, string $a, string $b, int $now): array
+    public static function openMatch(PDO $db, string $a, string $b, int $now, string $waits): array
     {
         $mid = self::newId();
         $secA = self::newId();
         $secB = self::newId();
         $db->prepare(
-            'INSERT INTO matches (mid, a, b, opened, sec_a, sec_b)
-             VALUES (?, ?, ?, ?, ?, ?)'
-        )->execute([$mid, $a, $b, $now, $secA, $secB]);
+            'INSERT INTO matches (mid, a, b, opened, sec_a, sec_b, waits)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$mid, $a, $b, $now, $secA, $secB, $waits]);
         return ['mid' => $mid, 'sec_a' => $secA, 'sec_b' => $secB];
     }
 
@@ -170,21 +170,25 @@ final class Items
         return $alive + self::windowMs();
     }
 
-    // The caller's own match secret, or '' if the match is gone. Never
-    // returns the peer's - a response carries one side's secret only.
-    public static function matchSecret(PDO $db, string $mid, bool $callerIsA): string
+    /**
+     * The caller's own match secret, or '' if the match is gone. Never
+     * returns the peer's - a response carries one side's secret only. The
+     * peer the match was waiting for joins it here: anybody can open a match
+     * against any id, so only both asking says that both are playing it.
+     */
+    public static function joinMatch(PDO $db, string $mid, string $id): string
     {
-        if ($mid === '') {
-            return '';
-        }
-        $st = $db->prepare('SELECT sec_a, sec_b FROM matches WHERE mid = ?');
+        $st = $db->prepare('SELECT a, sec_a, sec_b, waits FROM matches WHERE mid = ?');
         $st->execute([$mid]);
         $row = $st->fetch();
         $st->closeCursor();
         if ($row === false) {
             return '';
         }
-        return $callerIsA ? (string)$row['sec_a'] : (string)$row['sec_b'];
+        if ($row['waits'] === $id) {
+            Db::retry(static fn() => $db->prepare("UPDATE matches SET waits = '' WHERE mid = ?")->execute([$mid]));
+        }
+        return $id === $row['a'] ? (string)$row['sec_a'] : (string)$row['sec_b'];
     }
 
     /**
@@ -384,7 +388,7 @@ final class Items
 
         // 2. Match exists, names both parties of the claim, and its duel has
         // not been over long enough for the window to close.
-        $st = $db->prepare('SELECT a, b, sec_a, sec_b, opened FROM matches WHERE mid = ?');
+        $st = $db->prepare('SELECT a, b, sec_a, sec_b, opened, waits FROM matches WHERE mid = ?');
         $st->execute([$mid]);
         $m = $st->fetch();
         $st->closeCursor();
@@ -449,8 +453,9 @@ final class Items
 
         if ($peerTag !== null && !$peerConfirmed) {
             // Only an instance one of the pair owns is theirs to put out of
-            // play: anybody can open a match between two ids of their own.
-            if ($it !== false && in_array((string)$it['owner'], $pair, true)) {
+            // play, and only in a match both started: anybody can open one
+            // between any two ids.
+            if ($m['waits'] === '' && $it !== false && in_array((string)$it['owner'], $pair, true)) {
                 self::freezeDisputed($db, $uid, $id, 'tag_invalid', $mid, $tick);
             }
             Alerts::raise('item_tag_invalid', "Invalid attestation tag: uid $uid from player $id");
@@ -503,6 +508,12 @@ final class Items
         // and settles only once claim_grace_ms has passed with no
         // contradiction. The first hold's timestamp starts that clock.
         if (!$settleNow) {
+            if ($m['waits'] !== '') {
+                // The other player never asked for this match's start, so
+                // the claim opens nothing: no clock to settle by, and no
+                // record an opposite claim could contradict.
+                return ['ok' => true, 'seq' => (int)$it['seq'], 'state' => 'held'];
+            }
             $firstHold = self::firstHold($db, $mid, $uid, $tick, $from, $to);
             $aged = $firstHold !== null && $firstHold <= $now - Settings::int('claim_grace_ms');
             if (!$aged) {

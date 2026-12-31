@@ -16,8 +16,6 @@ copied off the vault. It is shown to the operator and decides nothing.
 
 `Ident::verify` / `Ident::register` are the decisions and answer an HTTP
 status (200, 401, 429); `require` / `hello` turn it into the answer.
-`Ident::proves` is the strict yes/no the vault, account.php and the
-moderation actions ask beside the gate. It counts nothing.
 
 ## The pair throttle
 

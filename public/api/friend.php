@@ -36,8 +36,7 @@ require_once __DIR__ . '/../src/Alerts.php';
  *       "outgoing":bool,"name","online","latency"}]}
  *   name/online/latency are only filled for accepted friendships.
  *
- * Moderation (docs/API.md): block / unblock / report, all taking
- * the strict proof (a bound id and its token, as the vault does).
+ * Moderation (docs/API.md): block / unblock / report.
  *   block   -> {"ok":true}  ends any friendship or request, records the
  *              block; the pair is never friended, signalled or paired again
  *   unblock -> {"ok":true}
@@ -70,9 +69,6 @@ if ($action === 'list') {
 $peer = $body['peer'] ?? null;
 if (!Util::isValidId($peer) || $peer === $id) {
     Util::fail('invalid peer');
-}
-if (in_array($action, ['block', 'unblock', 'report'], true) && !Ident::proves($id, $tok)) {
-    Util::fail('bad token', 401);
 }
 
 switch ($action) {

@@ -36,9 +36,6 @@ if (array_key_exists('restore', $body)) {
     if ($res === null) {
         Util::fail('no backup', 404);
     }
-    if (!Ident::proves($id, $tok)) {
-        Util::fail('bad token', 401);
-    }
     Util::jsonOut(['ok' => true, 'payload' => $res['payload'], 'updated' => $res['updated']]);
 }
 $payload = $body['payload'] ?? null;
@@ -47,8 +44,5 @@ if (!is_string($payload) || $payload === '') {
 }
 if (strlen($payload) > FOK_STATS_MAX) {
     Util::fail('payload too large', 413);
-}
-if (!Ident::proves($id, $tok)) {
-    Util::fail('bad token', 401);
 }
 Util::jsonOut(['ok' => true, 'updated' => Vault::backup($id, $payload)]);

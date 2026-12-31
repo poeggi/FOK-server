@@ -112,6 +112,9 @@ hex-DECODE the secret to 16 raw bytes, and an UNPADDED decimal tick.
 
 - A LOSS settles at once. An unwitnessed gain is `held` until the peer
   attests or claim_grace_ms passes.
+- Anybody can open a match against any id. `matches.waits` names the player
+  who has not asked for its start (cleared by Items::joinMatch); until then
+  a lone gain opens no hold and a forged tag freezes nothing.
 - A forged tag (tag_invalid) or opposite claims for one mid/uid/tick
   (contradiction) FREEZE the instance and raise a fraud alert: the ONLY
   two freeze paths. The first verdict stands (WHERE frozen = 0);

@@ -11,7 +11,6 @@ require_once __DIR__ . '/../src/Account.php';
  * Deleting the id (docs/API.md, "POST /api/account.php").
  *   POST {id, tok, action: "delete"}  -> {ok}   the id and everything about
  *                                              it, gone
- * It takes the STRICT proof - a bound id and its token, as the vault does.
  */
 Util::cors();
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -31,9 +30,6 @@ Util::noteAction('delete');
 $ip = Util::clientIp();
 [, $tok] = Ident::read($body);
 Ident::require($id, $tok, $ip);
-if (!Ident::proves($id, $tok)) {
-    Util::fail('bad token', 401);
-}
 Util::bump('account');
 
 // On record before the row goes, because the name goes with it.

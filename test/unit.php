@@ -544,6 +544,9 @@ ok($r1['minted'] === true && $duelSeen >= time() - 1,
     'the start that mints writes the duel row inside its own transaction');
 $r2 = Starts::request('bbbbbbbb', 'aaaaaaaa', 0, 'first');
 ok($r2['minted'] === false, 'the peer answered off the row is told it did not mint');
+$waits = static fn(string $mid): string => (string)Db::get()
+    ->query("SELECT waits FROM matches WHERE mid = '$mid'")->fetchColumn();
+ok($waits($r1['mid']) === '', 'and the match waits for nobody once both have asked');
 $s1 = $r1['start_pts'];
 $s2 = $r2['start_pts'];
 ok($s1 === $s2, 'both peers receive the identical start pts');
@@ -582,7 +585,10 @@ ok(Starts::REASONS === ['first', 'rematch'], 'a start begins play, or it is not 
 // A rematch over the open DataChannel sends no new offer, so nothing clears
 // the line for it (see signal.php) - without this it would read back the
 // moment the pair already played to.
-$again = Starts::request('aaaaaaaa', 'bbbbbbbb', 0, 'rematch')['start_pts'];
+$re = Starts::request('aaaaaaaa', 'bbbbbbbb', 0, 'rematch');
+$again = $re['start_pts'];
+Starts::request('aaaaaaaa', 'bbbbbbbb', 0, 'rematch');
+ok($waits($re['mid']) === 'bbbbbbbb', 'a match one player started waits for the other, however often it asks');
 ok(is_int($again) && $again !== $passed, 'a rematch at the same epoch is a moment of its own');
 ok(Starts::request('bbbbbbbb', 'aaaaaaaa', 0, 'rematch')['start_pts'] === $again, 'and the peer joins that one');
 
@@ -990,7 +996,6 @@ $r = Ident::register('1d000001', true, $tokA, $IP);
 ok($r['code'] === 200 && $r['tok'] === null, 'a hello with the right token passes and mints nothing more');
 ok(Ident::register('1d000001', true, null, '198.51.100.9')['code'] === 401, 'a second device asking to bind the same id is refused');
 ok(Ident::register('1d000001', false, null, $IP)['code'] === 401, 'and so is a hello without the member');
-ok(Ident::proves('1d000001', $tokA) && !Ident::proves('1d000001', null), 'proves() is the strict question');
 
 // The entry carries the hash, so the check reads no row while the player is
 // here: drop the row and the entry still answers.
@@ -1425,7 +1430,7 @@ $seed = static function (string $id) use ($IP): string {
 };
 $count = static fn(string $sql, string $id): int => (int)Db::get()->query(str_replace('?', "'$id'", $sql))->fetchColumn();
 $tokD = $seed('ac000001');
-ok(Ident::proves('ac000001', $tokD) && $count('SELECT COUNT(*) FROM scores WHERE player_id = ?', 'ac000001') === 1
+ok(Ident::verify('ac000001', $tokD, '1.2.3.4') === 200 && $count('SELECT COUNT(*) FROM scores WHERE player_id = ?', 'ac000001') === 1
     && Vault::restore('ac000001') !== null, 'a seeded id is bound, has a score and a backup');
 Friends::block('ac000001', 'ac000009');
 Friends::block('ac000008', 'ac000001');
@@ -1538,7 +1543,7 @@ ok(Ledger::verify($idb)['ok'], 'and the chain verifies from that checkpoint forw
 // Conservation: a transfer MOVES the single row that IS the ownership.
 Presence::touch('aa11aa11', '1.2.3.4');
 Presence::touch('bb22bb22', '1.2.3.4');
-$m = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs());
+$m = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs(), '');
 $uid = Items::mint('aa11aa11', 'crown', 'box')['uid'];
 ok(count(Items::owned('aa11aa11')) === 1, 'a mint puts one instance in the wardrobe');
 $res = Items::claim('aa11aa11', $m['mid'], $uid, 'aa11aa11', 'bb22bb22', 5, 0, 'ws',
@@ -1578,7 +1583,7 @@ $st->closeCursor();
 ok($raised === 0, 'and a claim the registry has moved past alerts nobody');
 
 // A held gain settles only once the grace has passed with no contradiction.
-$m2 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs());
+$m2 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs(), '');
 $u2 = Items::mint('aa11aa11', 'cape', 'shop')['uid'];
 $tagB = Ledger::mac($m2['sec_b'], $m2['mid'], 9, 'ws2');
 $res = Items::claim('bb22bb22', $m2['mid'], $u2, 'aa11aa11', 'bb22bb22', 9, 0, 'ws2', $tagB, null);
@@ -1587,10 +1592,33 @@ ok(Items::owned('aa11aa11')[0]['uid'] === $u2, 'and the item stays with the send
 Settings::set('claim_grace_ms', 0);
 $res = Items::claim('bb22bb22', $m2['mid'], $u2, 'aa11aa11', 'bb22bb22', 9, 0, 'ws2', $tagB, null);
 ok($res['ok'] && $res['state'] === 'settled', 'the same claim settles once the grace has passed');
+// Anybody can open a match against any id, so a lone gain settles only once
+// the other player has asked for the match's start as well.
+Settings::set('claim_grace_ms', 0);
+$mw = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs(), 'aa11aa11');
+$uw = Items::mint('aa11aa11', 'cape', 'shop')['uid'];
+$lone = static fn(): array => Items::claim('bb22bb22', $mw['mid'], $uw, 'aa11aa11', 'bb22bb22', 9, 0, 'wsw',
+    Ledger::mac($mw['sec_b'], $mw['mid'], 9, 'wsw'), null);
+$lone();
+ok($lone()['state'] === 'held', 'a match only the claimant started never settles a lone gain');
+Items::joinMatch($idb, $mw['mid'], 'bb22bb22');
+ok($lone()['state'] === 'held', 'and asking again oneself does not help');
+$res = Items::claim('bb22bb22', $mw['mid'], $uw, 'bb22bb22', 'aa11aa11', 9, 0, 'wsw',
+    Ledger::mac($mw['sec_b'], $mw['mid'], 9, 'wsw'), null);
+ok($res['error'] === 'counterfeit', 'the opposite claim contradicts nothing there');
+$res = Items::claim('bb22bb22', $mw['mid'], $uw, 'aa11aa11', 'bb22bb22', 9, 0, 'wsw',
+    Ledger::mac($mw['sec_b'], $mw['mid'], 9, 'wsw'), '0123456789abcdef');
+ok($res['error'] === 'tag invalid'
+    && (int)$idb->query("SELECT frozen FROM items WHERE uid = '$uw'")->fetchColumn() === 0,
+    'nor does a forged tag freeze the item');
+ok(Items::joinMatch($idb, $mw['mid'], 'aa11aa11') === $mw['sec_a'], 'the other player joins and gets its own secret');
+ok($lone()['state'] === 'held' && $lone()['state'] === 'settled', 'from then on the grace decides');
+Settings::set('claim_grace_ms', 60000);
+$idb->prepare('DELETE FROM items WHERE uid = ?')->execute([$uw]);
 Settings::set('claim_grace_ms', 60000);
 
 // The window a match accepts claims in runs from its DUEL, not from the mint.
-$m3 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs());
+$m3 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs(), '');
 $u3 = Items::mint('aa11aa11', 'boots', 'box')['uid'];
 $idb->prepare('UPDATE matches SET opened = ? WHERE mid = ?')
     ->execute([Util::nowMs() - 3600000, $m3['mid']]);
@@ -1603,7 +1631,7 @@ $res = Items::claim('aa11aa11', $m3['mid'], $u3, 'aa11aa11', 'bb22bb22', 12, 0, 
     Ledger::mac($m3['sec_a'], $m3['mid'], 12, 'ws3'), null);
 ok($res['ok'] && $res['state'] === 'settled',
     'while a duel still reporting in keeps its match claimable however long it has run');
-Items::openMatch($idb, 'cc33cc33', 'dd44dd44', Util::nowMs());
+Items::openMatch($idb, 'cc33cc33', 'dd44dd44', Util::nowMs(), '');
 
 // "Open" is DERIVED from the duel heartbeat, never from a stored flag. The
 // server does not reliably learn that a match ended - a bye goes peer to
@@ -1612,7 +1640,7 @@ Items::openMatch($idb, 'cc33cc33', 'dd44dd44', Util::nowMs());
 $openBefore = Items::openMatches($idb);
 $oa = 'ab00ab00';
 $ob = 'cd00cd00';
-Items::openMatch($idb, $oa, $ob, Util::nowMs());
+Items::openMatch($idb, $oa, $ob, Util::nowMs(), '');
 ok(Items::openMatches($idb) === $openBefore,
     'a match whose pair is not beating is not open, however it ended');
 Presence::touchDuel($oa, $ob);
@@ -1630,7 +1658,7 @@ $st->closeCursor();
 // A freeze is a verdict, and the registry has to be able to say which one and
 // when: an operator reviewing an instance that is out of play reads the
 // finding, not the flag.
-$m4 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs());
+$m4 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs(), '');
 $u4 = Items::mint('aa11aa11', 'halo', 'box')['uid'];
 $res = Items::claim('bb22bb22', $m4['mid'], $u4, 'aa11aa11', 'bb22bb22', 20, 0, 'ws4',
     Ledger::mac($m4['sec_b'], $m4['mid'], 20, 'ws4'), '0123456789abcdef');
@@ -1741,7 +1769,7 @@ ok(count($verdicts) === 1 && $verdicts[0]['from_id'] === $before['owner']
 ok((int)$idb->query("SELECT MAX(at) FROM ledger WHERE kind = 'resolve'")->fetchColumn() > 1000000000000,
     'stamped in ms like every other ledger row');
 
-$m5 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs());
+$m5 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs(), '');
 $u5 = Items::mint('aa11aa11', 'visor', 'box')['uid'];
 Items::claim('bb22bb22', $m5['mid'], $u5, 'aa11aa11', 'bb22bb22', 30, 0, 'ws6',
     Ledger::mac($m5['sec_b'], $m5['mid'], 30, 'ws6'), '0123456789abcdef');
@@ -1885,6 +1913,7 @@ $half->exec("ALTER TABLE players ADD COLUMN ipnet TEXT NOT NULL DEFAULT ''");
 $half->exec('ALTER TABLE players ADD COLUMN accept_until INTEGER NOT NULL DEFAULT 0');
 $half->exec("ALTER TABLE vault ADD COLUMN token_hash TEXT NOT NULL DEFAULT ''");
 $half->exec('ALTER TABLE matches ADD COLUMN closed INTEGER NOT NULL DEFAULT 0');
+$half->exec('ALTER TABLE matches DROP COLUMN waits');
 $half->exec('PRAGMA user_version = 50');
 $half = null;
 $threw = false;
@@ -3075,8 +3104,8 @@ Settings::set('player_ttl_days', 366);
 // reach, and a match no claim could name. The live pair above keeps its own.
 Db::get()->exec("INSERT INTO starts (a, b, start_pts, created, epoch, reason, mid)
                  VALUES ('hk440004', 'hk550005', 0, 0, 0, 'first', '')");
-$hkStale = Items::openMatch(Db::get(), 'hk660006', 'hk770007', 1);
-$hkLive = Items::openMatch(Db::get(), 'hk220002', 'hk330003', 1);
+$hkStale = Items::openMatch(Db::get(), 'hk660006', 'hk770007', 1, '');
+$hkLive = Items::openMatch(Db::get(), 'hk220002', 'hk330003', 1, '');
 $swept = Housekeeping::sweep();
 ok(($swept['duels'] ?? 0) === 1, 'the sweep forgets a duel pair past the TTL');
 $st = Db::get()->prepare('SELECT COUNT(*) FROM duels WHERE a = ?');

@@ -191,11 +191,11 @@ final class Starts
         // and none of it writes anything.
         $settled = self::settled(self::read($db, $a, $b, Util::nowMs()), $epoch, $reason);
         if ($settled !== null) {
-            return $settled + ['secret' => Items::matchSecret($db, $settled['mid'], $id === $a),
+            return $settled + ['secret' => Items::joinMatch($db, $settled['mid'], $id),
                 'minted' => false];
         }
 
-        $issued = Db::retry(static function () use ($db, $a, $b, $epoch, $reason, $lead): array {
+        $issued = Db::retry(static function () use ($db, $a, $b, $peer, $epoch, $reason, $lead): array {
             $db->exec('BEGIN IMMEDIATE');
             try {
                 // The clock is read AFTER the lock: what was spent waiting for
@@ -216,7 +216,7 @@ final class Starts
                 // here, in this same transaction, so it is atomic with the
                 // start row and both peers read one consistent mid (see
                 // Items::openMatch).
-                $match = Items::openMatch($db, $a, $b, $now);
+                $match = Items::openMatch($db, $a, $b, $now, $peer);
 
                 $db->prepare(
                     'INSERT INTO starts (a, b, start_pts, created, epoch, reason, mid)
@@ -259,7 +259,7 @@ final class Starts
                 'minted' => true];
         }
         // Settled under the lock by the peer's mint: its secret is on the match.
-        return $issued + ['secret' => Items::matchSecret($db, $issued['mid'], $id === $a),
+        return $issued + ['secret' => Items::joinMatch($db, $issued['mid'], $id),
             'minted' => false];
     }
 }

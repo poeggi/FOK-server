@@ -135,17 +135,6 @@ final class Ident
     }
 
     /**
-     * Whether $tok is the proof of $id: bound, and this is its token. The
-     * strict question the vault, the account delete and the moderation
-     * actions ask beside the gate, and nothing is counted here.
-     */
-    public static function proves(string $id, ?string $tok): bool
-    {
-        $hash = self::bindingOf($id);
-        return $hash !== null && $tok !== null && hash_equals($hash, self::hashOf($tok));
-    }
-
-    /**
      * Operator-only: drops the binding, so the next hello that asks mints
      * again. How a hijacked or lost id is handed back to its owner - and
      * briefly claimable by anyone who knows the id, which is why it is a
