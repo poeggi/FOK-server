@@ -2,6 +2,7 @@
 R=$(curl -s "$BASE/")
 expect "landing page" "FOK" "$R"
 expect "landing shows public stats" 'client ids' "$R"
+expect "and the most players ever online" 'record <span>' "$R"
 expect "landing header carries the server version" 'class="version' "$R"
 
 # What the server is running, as a static file the deploy wrote - so this

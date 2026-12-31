@@ -79,6 +79,24 @@ final class Stats
     }
 
     /**
+     * The highest $n ever seen for a metric, $n included. A plain read unless
+     * $n is a new record, and that write never waits: without the writer the
+     * next count tries again.
+     */
+    public static function record(string $metric, int $n): int
+    {
+        $max = self::all()[$metric] ?? 0;
+        if ($n <= $max) {
+            return $max;
+        }
+        Db::tryWrite(static fn() => Db::get()->prepare(
+            'INSERT INTO counters (bucket, metric, value) VALUES (?, ?, ?)
+             ON CONFLICT (bucket, metric) DO UPDATE SET value = MAX(value, excluded.value)'
+        )->execute([self::BUCKET, $metric, $n]));
+        return $n;
+    }
+
+    /**
      * Every lifetime counter, metric => value.
      *
      * @return array<string, int>

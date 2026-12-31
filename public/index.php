@@ -30,8 +30,9 @@ $collapsible = count($scores) > $topN;
   <img class="logo" src="assets/logo.svg" alt="" width="72" height="72">
   <h1>FOK<span>-server</span></h1>
   <p>Central game server for <a href="https://poeggi.github.io/FOK-snake/">FOK Snake</a></p>
-  <p class="stats"><span><?= $counts['online'] ?></span> online -
-    <span><?= $counts['playing'] ?></span> playing 1vs1 -
+  <p class="stats"><span><?= $counts['online'] ?></span> online
+    (record <span><?= Presence::onlineRecord() ?></span>) -
+    <span><?= $counts['playing'] ?></span> playing 1vs1<br>
     <span><?= $counts['registered'] ?></span> client ids</p>
   <p class="version muted"><?= htmlspecialchars($verline) ?></p>
 </header>

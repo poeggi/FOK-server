@@ -181,6 +181,13 @@ ok(freshCounts()['registered'] === 3, 'counters recount once the cache goes stal
 // own first hello report zero online.
 Presence::touch('dddddddd', '9.9.9.9');
 ok(Presence::counts()['registered'] === 4, 'a new registration refreshes the counters at once');
+$record = Presence::onlineRecord();
+ok($record === Presence::counts()['online'], 'the largest crowd so far is the record');
+Presence::touch('7e570001', '1.2.3.4', null, 'srv-CI-crowd');
+ok(Presence::counts()['online'] === $record + 1 && Presence::onlineRecord() === $record,
+    'a test player is online but sets no record');
+Presence::forget('7e570001');
+ok(Stats::record('online_max', 1) === $record, 'and a smaller crowd leaves it standing');
 Presence::forget('eeee0001');
 Presence::forget('dddddddd');
 

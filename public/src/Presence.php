@@ -5,6 +5,7 @@ require_once __DIR__ . '/Db.php';
 require_once __DIR__ . '/Events.php';
 require_once __DIR__ . '/Util.php';
 require_once __DIR__ . '/Settings.php';
+require_once __DIR__ . '/Stats.php';
 require_once __DIR__ . '/Signals.php';
 require_once __DIR__ . '/ConnTrack.php';
 require_once __DIR__ . '/Caps.php';
@@ -1004,12 +1005,18 @@ final class Presence
         $duelCut = Util::since(FOK_DUEL_SEEN_WINDOW, $now);
         $online = 0;
         $online6 = 0;
+        $people = 0;
         $playing = 0;
         foreach (self::all() as $e) {
             if ((int)$e['seen'] < $cut) {
                 continue;
             }
             $online++;
+            // The test harnesses sign in side by side and mark their names
+            // (srv-CI-*, clnt-CI-*): they must not set the record.
+            if (!str_contains((string)$e['name'], '-CI-')) {
+                $people++;
+            }
             if ((int)($e['duel'] ?? 0) >= $duelCut) {
                 $playing++;
             }
@@ -1026,6 +1033,7 @@ final class Presence
             'playing' => $playing,
             'registered' => $registered,
             'online_v6' => $online6,
+            'online_max' => Stats::record('online_max', $people),
         ];
         // The TTL is the cache's own, so there is no stored timestamp to
         // compare against and no sweep to run.
@@ -1042,6 +1050,12 @@ final class Presence
     {
         $p = self::population();
         return ['online' => $p['online'], 'playing' => $p['playing'], 'registered' => $p['registered']];
+    }
+
+    /** The most players ever online at once, for the landing page. */
+    public static function onlineRecord(): int
+    {
+        return (int)(self::population()['online_max'] ?? 0);
     }
 
     /**
