@@ -4,8 +4,7 @@
 The suite is 386 curl invocations, and each one is a separate process, so
 each one opens its own TCP connection and does its own TLS handshake to the
 host. Measured from a runner that is ~516 ms per request against ~25 ms of
-actual work (the host is HTTP/1.1 only, so there is no multiplexing to fall
-back on either); ~75% of the smoke step is handshakes.
+actual work; ~75% of the smoke step is handshakes.
 
 curl cannot be talked out of that from the outside - the reuse it does have
 lives inside one process. So this listens on the loopback, forwards to the
@@ -53,7 +52,7 @@ class Tunnel(BaseHTTPRequestHandler):
         # which surfaces only on use - so one retry on a fresh connection.
         for last in (False, True):
             try:
-                conn = POOL.get_nowait()
+                conn = connect() if last else POOL.get_nowait()
             except queue.Empty:
                 conn = connect()
             try:

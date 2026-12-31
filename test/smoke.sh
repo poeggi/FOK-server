@@ -41,7 +41,7 @@ group() { # group <name> <id1> <id2> <id3> <id4> <part>...
     GPID=$!
 }
 
-if [ "$REMOTE" -eq 1 ] && [ -z "${SMOKE_SEQUENTIAL:-}" ]; then
+if [ "$REMOTE" -eq 1 ]; then
     # Against a remote host the suite is ~700 sequential round trips of
     # ~130 ms each, so its length is distance, not work. The parts fall into
     # four groups that share nothing - not an id, not a settings key they
@@ -74,13 +74,16 @@ if [ "$REMOTE" -eq 1 ] && [ -z "${SMOKE_SEQUENTIAL:-}" ]; then
         gf=$(cat "$DATA/fail.$g" 2>/dev/null || echo 1)
         if [ "$gf" -ne 0 ]; then fail=1; fi
     done
-    EXTRA_IDS="$B1 $B2 $B3 $B4 $C1 $C2 $C3 $C4"   # 06_admin removes these too
+    # 06_admin removes these too. The fixed ids are 04_matchmaking's: a group
+    # that dies before its own cleanup must not leave them bound.
+    EXTRA_IDS="$B1 $B2 $B3 $B4 $C1 $C2 $C3 $C4"
+    EXTRA_IDS="$EXTRA_IDS aa000010 aa000011 aa000012 aa000013 aa000014 c0c0c0c0 c1c1c1c1 c2c2c2c2"
     source test/smoke/09_sweep.sh               # the tournament sweep, alone
     source test/smoke/06_admin.sh               # admin dashboard, config, remote cleanup
 else
     source test/smoke/01_core.sh                # landing, version, CORS, hello, scores, backup
     source test/smoke/10_ident.sh               # the identity token: the bind, the refusals, the pair throttle
-    source test/smoke/12_account.sh             # the client's version on hello; account.php: delete, and the move
+    source test/smoke/12_account.sh             # the client's version on hello; account.php: the delete
     source test/smoke/02_signals_friends.sh     # signals, friends, poll, debug reports, time
     source test/smoke/03_start_duel.sh          # start/epoch, connection edge cases, rematch
     source test/smoke/04_matchmaking.sh         # friend-spam ban, quick match

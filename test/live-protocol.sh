@@ -13,7 +13,7 @@
 # which must arrive in order; the shared start moment; the friend gate on
 # invites; the tournament wire and the cap this deployment hands out; the
 # dual-stack announce; and a TURN credential carrying a DataChannel through
-# the relay. The HTTP relay is not deployed (deprecated/relay/). NOT wired
+# the relay. NOT wired
 # into checks.sh - CI stays offline; this needs a network and a running
 # deployment.
 set -uo pipefail
@@ -43,11 +43,11 @@ ordered() { # ordered <name> <first> <second> <actual>
 # names one of its ids carries that id's token. The cast is bound on the
 # first run against an environment - the hello that carries tok as null is
 # answered the token - and the tokens are kept OUTSIDE the repo, one line
-# per (base, id) in ~/.fok-server-livetest.tok beside the deploy
+# per (base, id) in ~/.secrets/fok-server-livetest.tok beside the deploy
 # credentials, so every later run proves the same ids. A token the server
 # no longer knows (an operator's reset) is replaced by what the next hello
 # answers; an id somebody else bound is a 401 here, and a finding.
-TOKFILE="${FOK_LIVETEST_TOK:-$HOME/.fok-server-livetest.tok}"
+TOKFILE="${FOK_LIVETEST_TOK:-$HOME/.secrets/fok-server-livetest.tok}"
 declare -A TOK=()
 if [ -f "$TOKFILE" ]; then
     while read -r b i t; do [ "$b" = "$BASE" ] && TOK[$i]=$t; done < "$TOKFILE"
@@ -274,13 +274,13 @@ if [ "$V4" -eq 1 ] && [ "$V6" -eq 1 ]; then
         T2=$(tfield "$TR" tid)
         # Same family, the case that always worked: both sides came in over v6.
         hf -6 "$D"; expect "an ipv6 host is announced to an ipv6 seeker" "\"tid\":\"$T2\"" "$R"
-        # THE FIX, seeker side: the same seeker now asks over IPv4. Its own v6
+        # Seeker side: the same seeker asks over IPv4. Its own v6
         # network is still one of the networks it is on, so the room it shares
         # with the host is still found.
         hf -4 "$D"; expect "and to that seeker when it asks over ipv4 instead" "\"tid\":\"$T2\"" "$R"
-        # THE FIX, host side: the host is seen over IPv4 too, which is what a
+        # Host side: the host is seen over IPv4 too, which is what a
         # browser does on its own sooner or later. A seeker that only ever
-        # speaks v4 can now be told about a lobby opened over v6.
+        # speaks v4 can be told about a lobby opened over v6.
         hf -4 "$E"
         hf -4 "$G"; expect "a dual-stack host reaches a v4-only seeker" "\"tid\":\"$T2\"" "$R"
         tf -6 "{\"id\":\"$E\"$(jt "$E"),\"action\":\"leave\",\"tid\":\"$T2\"}" > /dev/null

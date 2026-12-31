@@ -14,7 +14,7 @@ The measurements and decisions behind the rules below are in
 - ASCII only in every file (CI enforces).
 - Never put credentials anywhere in the repo, not even in commit
   messages or the admin hash itself (CI greps for leak patterns).
-  Deploy credentials live in ~/.fok-server-deploy.json on the developer
+  Deploy credentials live in ~/.secrets/fok-server-deploy.json on the developer
   machine only.
 - Every PHP file starts with declare(strict_types=1) (CI enforces).
 - LF line endings; PowerShell scripts are the only CRLF exception.
@@ -31,9 +31,7 @@ The measurements and decisions behind the rules below are in
   cron. Real-time is client-polled HTTP or peer-to-peer WebRTC; the
   server forwards SDP/ICE signaling and mints credentials for
   Cloudflare's TURN relay (src/Turn.php, .claude/rules/turn.md);
-  it runs no relay of its own. The deprecated HTTP relay sits in
-  deprecated/relay/ for reference: outside public/, so never deployed,
-  and nothing under public/ may require it.
+  it runs no relay of its own.
 - No persistent state: the database IS the state, and "background" work
   piggybacks on the next request through Util::defer, which runs after
   the response is flushed. ONLY defer what the client never observes

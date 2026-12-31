@@ -3,8 +3,8 @@
 # deploy and never into the repo; this is the one way it reaches the host.
 #
 # Reads two files OUTSIDE the repo (never commit either):
-#   ~/.fok-server-deploy.json  ->  { "host": "...", "user": "...", "pass": "..." }
-#   ~/.fok-server-turn.json    ->  { "key_id": "...", "key_token": "..." }
+#   ~/.secrets/fok-server-deploy.json  ->  { "host": "...", "user": "...", "pass": "..." }
+#   ~/.secrets/fok-server-turn.json    ->  { "key_id": "...", "key_token": "..." }
 #
 # Usage:
 #   .\put-turn.ps1 -Staging   upload to fok-server-data-staging/turn.json
@@ -22,7 +22,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$credFile = Join-Path $HOME '.fok-server-deploy.json'
+$credFile = Join-Path $HOME '.secrets/fok-server-deploy.json'
 if (-not (Test-Path $credFile)) {
     Write-Error "Missing $credFile - create it with { host, user, pass }"
 }
@@ -41,7 +41,7 @@ if ($Remove) {
     exit 0
 }
 
-$keyFile = Join-Path $HOME '.fok-server-turn.json'
+$keyFile = Join-Path $HOME '.secrets/fok-server-turn.json'
 if (-not (Test-Path $keyFile)) {
     Write-Error "Missing $keyFile - create it with { key_id, key_token }"
 }

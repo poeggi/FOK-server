@@ -9,8 +9,7 @@ require_once __DIR__ . '/Db.php';
  * token's question, answered in front of every call here (see Ident and
  * api/backup.php): the vault stores and hands back, and never judges.
  *
- * The token_hash column is dead: written as '' and read by nothing. It
- * stays until the host's SQLite is known to drop columns.
+ * The token_hash column is dead: nothing writes or reads it.
  */
 final class Vault
 {
@@ -20,7 +19,7 @@ final class Vault
         $now = time();
         Db::retry(static function () use ($id, $payload, $now): void {
             Db::get()->prepare(
-                'INSERT INTO vault (id, payload, token_hash, updated) VALUES (?, ?, \'\', ?)
+                'INSERT INTO vault (id, payload, updated) VALUES (?, ?, ?)
                  ON CONFLICT (id) DO UPDATE SET payload = excluded.payload, updated = excluded.updated'
             )->execute([$id, $payload, $now]);
         });

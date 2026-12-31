@@ -7,7 +7,6 @@ require_once __DIR__ . '/../src/Presence.php';
 require_once __DIR__ . '/../src/Settings.php';
 require_once __DIR__ . '/../src/Items.php';
 require_once __DIR__ . '/../src/Ledger.php';
-require_once __DIR__ . '/../src/Vault.php';
 
 /**
  * The item registry: server-authoritative ownership of item instances (see
@@ -104,11 +103,7 @@ if ($action === 'seed') {
         Util::fail('invalid items');
     }
     Presence::touch($id, Util::clientIp());
-    // Prefer the ids the server already holds in the player's config vault
-    // (written earlier under a secret token, so a stronger source than the
-    // list in this request); fall back to the submitted list otherwise. The
-    // amnesty is one-time and idempotent regardless (see Items::seed).
-    $owned = Items::seed($id, array_values($items), items_vault_ids($id));
+    $owned = Items::seed($id, array_values($items));
     items_maybe_truncate();
     Util::jsonOut(['ok' => true, 'items' => $owned]);
 }
@@ -149,43 +144,3 @@ if ($res['ok']) {
     Util::jsonOut(['ok' => true, 'seq' => $res['seq'], 'state' => $res['state']]);
 }
 Util::fail($res['error'], $res['code']);
-
-/**
- * Best-effort extraction of a player's owned item ids from its config vault,
- * for legacy seeding. The vault payload is the client's whole config as an
- * opaque JSON blob; we look only for a top-level "items" array of ids or an
- * "owned" object whose truthy keys are ids.
- * Anything else - no vault, unparseable, neither shape - returns null,
- * and seeding falls back to the client's submitted list.
- *
- * @return ?list<string>
- */
-function items_vault_ids(string $id): ?array
-{
-    $row = Vault::restore($id);
-    if ($row === null) {
-        return null;
-    }
-    $cfg = json_decode($row['payload'], true);
-    if (!is_array($cfg)) {
-        return null;
-    }
-    $out = [];
-    if (isset($cfg['items']) && is_array($cfg['items'])) {
-        foreach ($cfg['items'] as $it) {
-            if (is_string($it)) {
-                $out[] = $it;
-            }
-        }
-    }
-    if (isset($cfg['owned']) && is_array($cfg['owned'])) {
-        foreach ($cfg['owned'] as $k => $v) {
-            if (is_string($k) && $v) {
-                $out[] = $k;
-            } elseif (is_string($v)) {
-                $out[] = $v;
-            }
-        }
-    }
-    return $out === [] ? null : $out;
-}

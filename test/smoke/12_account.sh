@@ -78,6 +78,8 @@ R=$(fr "$XA" block "$XB")
 expect "block answers ok" '"ok":true' "$R"
 R=$(hellofl "$XA")
 expect "the blocker's roster lists the blocked id" "\"blocked\":[\"$XB\"]" "$R"
+R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$XA\"$(jt "$XA"),\"fl\":1}" "$BASE/api/poll.php")
+expect "and so does the roster on a poll" "\"blocked\":[\"$XB\"]" "$R"
 refute "and no longer the friendship" "\"state\":\"accepted\"" "$R"
 R=$(hello "$XB")
 expect "the blocked side is told the friendship expired" 'expired' "$R"

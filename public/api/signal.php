@@ -79,22 +79,11 @@ if (Friends::isBlocked($id, $to)) {
     Util::jsonOut(['ok' => true]);
 }
 
-// The start epoch counts halts within ONE connection, so it resets with
-// the connection - but it resets where the connection BEGINS, because
-// that is the only end the server reliably sees. A bye travels over the
-// open DataChannel and never reaches us, which left the pair's finished
-// epoch line standing and refused their rematch at epoch 0 with a 409
-// until the row aged out. 'invite' opens the friend flow,
-// 'offer' opens quick match (which has no invite) and any renegotiation:
-// one DELETE per duel setup, never per signal. Dropping the row is always
-// safe - the pair simply re-creates it on their next start - so erring
-// towards resetting costs nothing, while missing one costs the rematch.
-//
-// 'bye' is deliberately NOT in that list. It is an END, and the three above
-// already cover every pairing that follows one; a bye that does reach the
-// server is the fallback case, where the pair re-handshakes through one of
-// them anyway. Resetting on it bought nothing and spent the writer at the
-// one moment the pair's own start.php wants it.
+// The start epoch counts halts within ONE connection, so it resets where a
+// connection BEGINS: 'invite' opens the friend flow, 'offer' opens quick
+// match and any renegotiation. Never on 'bye': it travels over the open
+// DataChannel, so the server does not reliably see it. Dropping the row is
+// always safe - the pair re-creates it on its next start.
 if ($type === 'invite' || $type === 'offer') {
     Starts::forget($id, $to);
 }
@@ -104,12 +93,15 @@ if (!Signals::send($id, $to, $type, $payload)) {
     Alerts::raise('spam', "Client spam: mailbox of $to flooded (last sender $id)");
     Util::fail('mailbox full', 429);
 }
+// Read before note() moves the entry on.
+$inv = $type === 'accept' ? ConnTrack::stateOf($id) : null;
 // Only a queued message says anything about the connection.
 ConnTrack::note($id, $to, $type);
 
-// An 'accept' confirms the pairing: hand both sides the peer-net hint now,
-// before offer/answer, so a same-family pair can try direct first.
-if ($type === 'accept') {
+// An accept that answers a standing invite confirms the pairing: hand both
+// sides the peer-net hint now, before offer/answer, so a same-family pair
+// can try direct first. Any other accept would read a stranger's address.
+if ($inv !== null && $inv['peer'] === $to && $inv['state'] === 'invited') {
     Presence::announceNet($id, $to);
 }
 Util::bump('signal');

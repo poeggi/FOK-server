@@ -23,14 +23,13 @@
 # decide ownership, and items_verify walks only the chain's own integrity, so
 # removing instances cannot break it.
 #
-# Run from CI (.github/workflows/ftp-bench.yml, manual dispatch) so the admin
+# Run from CI (.github/workflows/live-cleanup.yml, manual dispatch) so the admin
 # credentials stay in GitHub secrets and never touch a local file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 : "${FOK_ADMIN_USER:?set FOK_ADMIN_USER}" "${FOK_ADMIN_PASS:?set FOK_ADMIN_PASS}"
-BASE="${CLEANUP_BASE:-https://fok-server.poggensee.it}"
-BASE="${BASE%/}"
+BASE=https://fok-server.poggensee.it
 
 # Hard-coded, never a pattern or a wildcard: this runs against production, and
 # the only ids it may ever touch are the three the harnesses are pinned to.
@@ -44,6 +43,8 @@ curl -s -o /dev/null -c "$COOKIES" -X POST \
     --data-urlencode "user=$FOK_ADMIN_USER" \
     --data-urlencode "pass=$FOK_ADMIN_PASS" \
     "$BASE/admin/index.php"
+curl -s -b "$COOKIES" "$BASE/admin/api.php?action=backup_list" | grep -q '"ok":true' \
+    || { echo "admin login failed, nothing swept" >&2; exit 1; }
 
 # Read through the admin API, never the client one: since 4.20 the client
 # list answers only the holder of the id's token, and a 401 read as "holds

@@ -99,8 +99,8 @@ final class Items
         $secA = self::newId();
         $secB = self::newId();
         $db->prepare(
-            'INSERT INTO matches (mid, a, b, opened, closed, sec_a, sec_b)
-             VALUES (?, ?, ?, ?, 0, ?, ?)'
+            'INSERT INTO matches (mid, a, b, opened, sec_a, sec_b)
+             VALUES (?, ?, ?, ?, ?, ?)'
         )->execute([$mid, $a, $b, $now, $secA, $secB]);
         return ['mid' => $mid, 'sec_a' => $secA, 'sec_b' => $secB];
     }
@@ -277,15 +277,10 @@ final class Items
      * a transaction, so a retry after a timeout never double-mints - a client
      * that has already seeded just gets its current wardrobe back.
      *
-     * Prefer the server-side vault list where the player enrolled (data we
-     * already hold); fall back to the client's submitted ids otherwise, which
-     * is a deliberate, one-shot amnesty.
-     *
      * @param list<string> $clientItems
-     * @param ?list<string> $vaultItems
      * @return list<array{uid:string,item_id:string}>
      */
-    public static function seed(string $id, array $clientItems, ?array $vaultItems): array
+    public static function seed(string $id, array $clientItems): array
     {
         $db = Db::get();
         // The guard is read before the lock. Every launch of an enrolled
@@ -298,7 +293,7 @@ final class Items
         $now = Util::nowMs();
         // Re-runnable: a lost race for the writer rolls everything back and
         // the guard is read again under the lock on the next attempt.
-        Db::retry(static function () use ($db, $id, $clientItems, $vaultItems, $now): void {
+        Db::retry(static function () use ($db, $id, $clientItems, $now): void {
             $db->exec('BEGIN IMMEDIATE');
             try {
                 // Read again under the lock. The unlocked look only
@@ -306,9 +301,8 @@ final class Items
                 // arriving together would otherwise both mint the same
                 // amnesty.
                 if (!self::seeded($db, $id)) {
-                    $source = $vaultItems !== null ? $vaultItems : $clientItems;
                     $ids = [];
-                    foreach ($source as $item) {
+                    foreach ($clientItems as $item) {
                         if (self::isValidItemId($item) && !in_array($item, $ids, true)) {
                             $ids[] = $item;
                         }
@@ -425,16 +419,8 @@ final class Items
         // 4. The peer's tag, if present, is evidence of joint observation. A
         // packet that ARRIVED cannot have been corrupted into a valid-shaped
         // wrong tag, so an invalid one is provable tampering.
-        $peerConfirmed = false;
-        if ($peerTag !== null && $peerTag !== '') {
-            if (Ledger::verifyTag($peerSecret, $mid, $tick, $wsDigest, $peerTag)) {
-                $peerConfirmed = true;
-            } else {
-                self::freezeDisputed($db, $uid, $id, 'tag_invalid', $mid, $tick);
-                Alerts::raise('item_tag_invalid', "Invalid attestation tag: uid $uid from player $id");
-                return ['ok' => false, 'code' => 409, 'error' => 'tag invalid'];
-            }
-        }
+        $peerConfirmed = $peerTag !== null
+            && Ledger::verifyTag($peerSecret, $mid, $tick, $wsDigest, $peerTag);
 
         // from == caller means "I lost it" - settle immediately, nobody lies
         // to lose an item. Otherwise a valid peer tag is what settles now.
@@ -461,6 +447,16 @@ final class Items
         $st->execute([$uid]);
         $it = $st->fetch();
         $st->closeCursor();
+
+        if ($peerTag !== null && !$peerConfirmed) {
+            // Only an instance one of the pair owns is theirs to put out of
+            // play: anybody can open a match between two ids of their own.
+            if ($it !== false && in_array((string)$it['owner'], $pair, true)) {
+                self::freezeDisputed($db, $uid, $id, 'tag_invalid', $mid, $tick);
+            }
+            Alerts::raise('item_tag_invalid', "Invalid attestation tag: uid $uid from player $id");
+            return ['ok' => false, 'code' => 409, 'error' => 'tag invalid'];
+        }
 
         // Idempotent replay: this exact transfer already settled. A client
         // that re-sends after settling must not read as counterfeit. The
@@ -645,7 +641,7 @@ final class Items
                                 frozen_why = '' WHERE uid = ? AND frozen = 1"
                     )->execute([$to, $uid]);
                 }
-                Ledger::append($db, 'resolve', $uid, (string)$owner, $to, '', 0, time());
+                Ledger::append($db, 'resolve', $uid, (string)$owner, $to, '', 0, Util::nowMs());
                 $db->exec('COMMIT');
                 return true;
             } catch (Throwable $e) {
@@ -694,8 +690,8 @@ final class Items
         string $uid,
         string $id,
         string $why,
-        string $mid = '',
-        int $tick = 0
+        string $mid,
+        int $tick
     ): void {
         Db::retry(static function () use ($db, $uid, $id, $why, $mid, $tick): void {
             $db->exec('BEGIN IMMEDIATE');
@@ -760,11 +756,6 @@ final class Items
         return $at === false || $at === null ? null : (int)$at;
     }
 
-    // A per-player claim tally, for statistical review on the admin card. The
-    // column name is a fixed literal from a closed set, never client input.
-    // No transaction and no retry of its own: a tally belongs to the write it
-    // describes, so every caller either already holds that transaction or
-    // wraps this one call in Db::retry.
     /**
      * One tampering verdict, written where it outlives what it was found on.
      * Never called on its own: every caller already holds the transaction
@@ -860,6 +851,11 @@ final class Items
         });
     }
 
+    // A per-player claim tally, for statistical review on the admin card. The
+    // column name is a fixed literal from a closed set, never client input.
+    // No transaction and no retry of its own: a tally belongs to the write it
+    // describes, so every caller either already holds that transaction or
+    // wraps this one call in Db::retry.
     private static function bumpClaim(string $id, string $column): void
     {
         if (!in_array($column, ['claims_ok', 'claims_untagged', 'claims_disputed'], true)) {

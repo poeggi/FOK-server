@@ -30,10 +30,18 @@ function onWire(work) {
 function call(query, opts) {
     return onWire(async () => {
         const res = await fetch(API + '?action=' + query, opts);
-        if (res.status === 401) { location.reload(); throw new Error('session expired'); }
-        return res.json();
+        // The page is going away: nothing behind this call may run or report.
+        if (res.status === 401) { location.reload(); return new Promise(() => {}); }
+        const r = await res.json();
+        if (r.ok !== true) throw new Error(r.error || 'HTTP ' + res.status);
+        return r;
     });
 }
+
+// A refused write from a plain button has no surface of its own to say so.
+window.addEventListener('unhandledrejection', (e) => {
+    alert('Failed: ' + ((e.reason && e.reason.message) || e.reason));
+});
 
 // A file the operator asked for, fetched over the same wire and handed to
 // the browser as a download, so it never opens a worker beside a tick. The
@@ -98,7 +106,7 @@ async function sendBatch() {
         const r = await call('batch&of=' + [...asked.keys()].join(','));
         for (const [card, waiting] of asked) {
             // Each caller gets exactly the payload its own action returns.
-            const one = r.ok ? Object.assign({ ok: true }, r[card]) : r;
+            const one = Object.assign({ ok: true }, r[card]);
             for (const w of waiting) w.resolve(one);
         }
     } catch (e) {
@@ -223,13 +231,12 @@ function toolbar(...kids) {
 // The gauge grid every card with small figures builds: {label, value} plus
 // an optional wide (two cells, for a bubble holding a pair of numbers), tip
 // (the one line of explanation that would otherwise be prose under the grid)
-// and open (what the bubble shows when clicked, with on marking the one that
-// is showing it). One definition, so a bubble is the same object wherever it
-// shows.
+// and open (what the bubble shows when clicked). One definition, so a bubble
+// is the same object wherever it shows.
 function bubbles(box, items) {
     const grid = el('div', 'statgrid');
     for (const b of items) {
-        const s = el('div', 'stat' + (b.wide ? ' wide' : '') + (b.on ? ' on' : ''));
+        const s = el('div', 'stat' + (b.wide ? ' wide' : ''));
         // A count is shortened to fit the bubble, so the tooltip carries the
         // figure it stands for - otherwise "107k" is all anyone can read.
         const shown = typeof b.value === 'number' ? fmtNum(b.value) : String(b.value);
@@ -305,27 +312,7 @@ function debugLabel(c) {
     return c.debug_active ? 'self' : 'off';
 }
 
-// A client id, clickable: opens the details popup. Used wherever an id
-// appears (Connections, Duels, Registered users) so any id is a way in.
-//
-// The name it resolves to comes with it wherever the payload carries one:
-// the tables are keyed on ids, but an operator reads about people. A player
-// row can be gone - Presence::forget keeps what somebody owned and drops the
-// person - and then the id is all there is.
-// A table cell whose content is stacked rather than laid out along the row:
-// the second line carries what would otherwise widen the table past the
-// card. Cells are nowrap by default (see admin.css), so this opts out for
-// its own content only.
-function stackCell(top, bottom, cls) {
-    const td = el('td', cls || '');
-    const box = el('div', 'stack');
-    box.append(top);
-    if (bottom) box.append(bottom);
-    td.append(box);
-    return td;
-}
-
-// The same two lines as a plain node, for a cell that already exists.
+// Two stacked lines as a plain node, for a cell that already exists.
 function stackOf(top, bottom) {
     const box = el('div', 'stack');
     box.append(top);
@@ -333,6 +320,23 @@ function stackOf(top, bottom) {
     return box;
 }
 
+// A table cell whose content is stacked rather than laid out along the row:
+// the second line carries what would otherwise widen the table past the
+// card. Cells are nowrap by default (see admin.css), so this opts out for
+// its own content only.
+function stackCell(top, bottom, cls) {
+    const td = el('td', cls || '');
+    td.append(stackOf(top, bottom));
+    return td;
+}
+
+// A client id, clickable: opens the details popup. Used wherever an id
+// appears (Connections, Duels, Registered users) so any id is a way in.
+//
+// The name it resolves to comes with it wherever the payload carries one:
+// the tables are keyed on ids, but an operator reads about people. A player
+// row can be gone - Presence::forget keeps what somebody owned and drops the
+// person - and then the id is all there is.
 function idCell(id, name) {
     const td = el('td');
     const s = el('span', 'id-link', id);
@@ -417,9 +421,6 @@ function ipCell(ip) {
     return td;
 }
 
-// One condensed popup with everything known about a client: identity,
-// presence, its 1vs1 / connection state, matchmaking, friendships,
-// scores and mailbox. Opened by clicking any id.
 // Popup-local auto-refresh cadence (seconds), shared by every details
 // popup; not a server setting. 0 = off.
 let clientRefreshSecs = 2;
@@ -540,6 +541,9 @@ function localIntervalControl(get, set) {
     return wrap;
 }
 
+// One condensed popup with everything known about a client: identity,
+// presence, its 1vs1 / connection state, matchmaking, friendships,
+// scores and mailbox. Opened by clicking any id.
 async function showClient(id) {
     // The head is built once and stays put; only the body re-renders, so
     // the interval control keeps focus and the popup does not flicker.
@@ -552,7 +556,6 @@ async function showClient(id) {
         try {
             const d = await api('client&id=' + id);
             flash(refresh);
-            if (!d.ok) throw new Error(d.error || 'failed');
             name.textContent = d.client.name || '(no name)';
             renderClientBody(body, overlay, d, load);
             restoreScroll(body);
@@ -564,7 +567,8 @@ async function showClient(id) {
     let timer = 0;
     const restart = () => {
         if (timer) clearInterval(timer);
-        timer = clientRefreshSecs > 0 ? setInterval(load, clientRefreshSecs * 1000) : 0;
+        timer = clientRefreshSecs > 0
+            ? setInterval(() => { if (!document.hidden) load(); }, clientRefreshSecs * 1000) : 0;
     };
     overlay._stop = () => { if (timer) clearInterval(timer); };
 
@@ -574,8 +578,8 @@ async function showClient(id) {
 
     body.append(el('p', 'muted', 'Loading ' + id + ' ...'));
     document.body.append(overlay);
-    await load();
     restart();
+    await load();
 }
 
 function renderClientBody(body, overlay, d, reload) {
@@ -907,9 +911,11 @@ function renderPerf(box, d) {
     upd.onclick = async () => {
         upd.disabled = true;
         upd.textContent = 'checking...';
-        const r = await api('caps_refresh', { method: 'POST' });
-        lastCaps = r;
-        renderPerf(box, r);
+        try {
+            lastCaps = await api('caps_refresh', { method: 'POST' });
+        } finally {
+            renderPerf(box, lastCaps || d);
+        }
     };
     bar.append(upd);
     box.append(bar);
@@ -1105,7 +1111,7 @@ function worstQueue(rows) {
         // raises. Read it as a floor, not a count: the waiting happened
         // before PHP ran, so a sibling that finished during the wait is not
         // in it, and a genuinely stacked request can still read 1. A dash is
-        // a row recorded before this was kept.
+        // a row that names no player.
         tr.append(r.d ? el('td', 'num tight', String(r.d)) : el('td', 'muted tight', '-'));
         // A worker PHP had just started pays for its own startup before it
         // can answer, and that lands here looking exactly like a busy pool
@@ -1496,9 +1502,7 @@ function clearStatsBtn(rerender) {
             rerender();
             try {
                 const r = await api('clear_stats', { method: 'POST' });
-                clearNote = r.ok
-                    ? 'Cleared ' + r.rows + ' stored rows and ' + r.keys + ' buffered counters.'
-                    : 'NOT cleared: ' + (r.error || 'the server refused');
+                clearNote = 'Cleared ' + r.rows + ' stored rows and ' + r.keys + ' buffered counters.';
             } catch (e) {
                 clearNote = 'NOT cleared: ' + e.message;
             }
@@ -1690,7 +1694,7 @@ function renderDisputesBody(body, overlay, id, d) {
 
     const tbl = el('table', 'kv');
     const kv = (k, v) => { const r = el('tr'); r.append(el('td', 'kv-k', k), el('td', 'kv-v', v)); tbl.append(r); };
-    kv('Claims settled with a peer tag', String(d.ok));
+    kv('Claims settled with a peer tag', String(d.tagged));
     kv('Settled unwitnessed', String(d.untagged));
     kv('Disputes', String(d.disputed) + ' (' + d.reviewed + ' reviewed)');
     body.append(tbl);
@@ -1817,7 +1821,7 @@ function renderItemBody(body, overlay, uid, d) {
         t.append(row(['When', 'What', 'From', 'To', 'Tick'], 'th'));
         for (const h of d.history) {
             const r = el('tr');
-            r.append(el('td', 'muted', fmtTime(h.at)), el('td', '', h.kind),
+            r.append(el('td', 'muted', fmtTime(Math.floor(h.at / 1000))), el('td', '', h.kind),
                 partyCell(h.from, named(h.from)), partyCell(h.to, named(h.to)),
                 el('td', 'muted tight', h.tick || '-'));
             t.append(r);
@@ -1925,9 +1929,6 @@ const TWAIT = {
     frozen: ['frozen match', 'the bracket cannot move past it until an operator clears it'],
 };
 
-// A tournament in full, opened from the Matches card: who is seated, who is
-// playing, what it is waiting on - and the one place an operator ends one.
-// Follows that card's interval, like every popup opened from a card.
 // ---------------------------------------------------------------- events
 //
 // An event is a room an operator opens, entered by scanning its QR. The card
@@ -2130,34 +2131,26 @@ function eventForm(existing, onSaved) {
             err.hidden = false;
             return;
         }
-        // The answer is READ: a refused save must not close the form and
-        // say nothing. The id moves FIRST and on its own, so a taken one
-        // refuses before anything else has changed.
-        const said = (r) => {
-            if (!r || r.ok !== true) {
-                throw new Error(({ 'eid taken': 'that id belongs to another event',
-                    'started': 'the event has started, its id is fixed' })[r && r.error]
-                    || (r && r.error) || 'refused');
-            }
-            return r;
-        };
+        // The id moves FIRST and on its own, so a taken one refuses before
+        // anything else has changed.
         if (existing) payload.eid = existing.eid;
         else if (id) payload.eid = id;
         save.disabled = true;
         try {
             if (existing && id && id !== existing.eid) {
-                said(await api('event_rename',
-                    { method: 'POST', body: form({ eid: existing.eid, to: id }) }));
+                await api('event_rename',
+                    { method: 'POST', body: form({ eid: existing.eid, to: id }) });
                 existing.eid = payload.eid = id;
             }
-            const r = said(await api(existing ? 'event_edit' : 'event_create',
-                { method: 'POST', body: form(payload) }));
+            const r = await api(existing ? 'event_edit' : 'event_create',
+                { method: 'POST', body: form(payload) });
             closeModal(overlay);
             refreshModule('events');
             if (!existing && r.eid) showEvent(r.eid);
             if (existing && onSaved) onSaved(existing.eid);
         } catch (e) {
-            err.textContent = 'Error: ' + e.message;
+            err.textContent = 'Error: ' + (({ 'eid taken': 'that id belongs to another event',
+                'started': 'the event has started, its id is fixed' })[e.message] || e.message);
             err.hidden = false;
             save.disabled = false;
         }
@@ -2198,14 +2191,8 @@ function renderEventBody(body, overlay, eid, d) {
 
     // The controls first, because an operator opens this popup to DO
     // something. A scheduled event walks itself, so it offers only its end.
-    // The answer is READ, not assumed: call() only throws on a 401, so a
-    // refused action arrives as an ordinary {ok:false} body and would
-    // otherwise reload this popup unchanged and say nothing.
     const act = async (action, extra) => {
-        const r = await api(action, { method: 'POST', body: form({ eid, ...(extra || {}) }) });
-        if (!r || r.ok !== true) {
-            throw new Error((r && r.error) || 'refused');
-        }
+        await api(action, { method: 'POST', body: form({ eid, ...(extra || {}) }) });
         refreshModule('events');
         return showEventReload(body, overlay, eid);
     };
@@ -2288,10 +2275,7 @@ function renderEventBody(body, overlay, eid, d) {
             + 'holds about it. There is no undo and no backup of it. Ending the '
             + 'event instead freezes it and keeps all of this readable.',
             'Purge it', async () => {
-                const r = await api('event_delete', { method: 'POST', body: form({ eid }) });
-                if (!r || r.ok !== true) {
-                    throw new Error((r && r.error) || 'refused');
-                }
+                await api('event_delete', { method: 'POST', body: form({ eid }) });
                 closeModal(overlay);
                 refreshModule('events');
             }, list);
@@ -2452,6 +2436,9 @@ async function showEventReload(body, overlay, eid) {
     }
 }
 
+// A tournament in full, opened from the Matches card: who is seated, who is
+// playing, what it is waiting on - and the one place an operator ends one.
+// Follows that card's interval, like every popup opened from a card.
 async function showTourney(tid) {
     const { overlay, modal, head, title, name, body, close } = makeModal(tid);
     modal.classList.add('wide');
@@ -2593,9 +2580,6 @@ const TURN_WHY = { '': 'offered', unconfigured: 'no key file', off: 'switched of
                    cap: 'the cap is reached' };
 const TURN_BADGE = { '': 'playing', unconfigured: 'ended', off: 'ended', cap: 'declined' };
 
-// The TURN popup: the cap and where the count stands, who holds a
-// credential, who took the most, and the revoke-all. Runs on the stats
-// card's interval, like the gauge popups.
 // "4.5.12 ios" for a row carrying client and platform (see Clients); a
 // client that named neither reads '-'.
 function buildOf(c) {
@@ -2639,6 +2623,9 @@ async function showClients() {
     await load();
 }
 
+// The TURN popup: the cap and where the count stands, who holds a
+// credential, who took the most, and the revoke-all. Runs on the stats
+// card's interval, like the gauge popups.
 async function showTurn() {
     const { overlay, head, title, body, close } = makeModal('TURN');
     const refresh = refreshBtn();
@@ -2845,15 +2832,19 @@ function renderItemLedger(box, d) {
 }
 
 // ---- Players, over its two tabs ---------------------------------------
-// Registered: every player the server knows, filtered live by id or
-// name. Top 100 is the global score table, the other end of the same
-// population - one card, two tabs, one fetch each and only while open.
+// Registered: the players last seen, filtered live by id or name. Top 100 is
+// the global score table, the other end of the same population - one card,
+// two tabs, one fetch each and only while open.
 function renderUsers(box, d) {
     box.replaceChildren();
-    // Live filter over id and name; the last known IP moved to the
-    // per-client details popup (click an id), so it is off the list.
+    // Live filter over id and name; the last known IP is in the per-client
+    // details popup (click an id).
     const search = liveFilter('Filter by ID or name...', usersFilter, () => applyFilter());
     box.append(search);
+    if (d.total > d.users.length) {
+        box.append(el('p', 'muted', 'The ' + d.users.length + ' last seen of ' + d.total
+            + ' players. The filter searches these only.'));
+    }
     const table = el('table');
     table.append(row(['ID', 'Name', 'First', 'Last', 'Bound', 'N', 'Lat', 'Client', 'Debug', ''], 'th'));
     for (const u of d.users) {
@@ -2876,18 +2867,21 @@ function renderUsers(box, d) {
         const toggle = el('button', 'small', u.debug ? 'off' : 'on');
         toggle.onclick = async () => {
             toggle.disabled = true;
-            await api('set_debug', { method: 'POST', body: form({ id: u.id, on: u.debug ? '0' : '1' }) });
-            refreshModule('players');
+            try {
+                await api('set_debug', { method: 'POST', body: form({ id: u.id, on: u.debug ? '0' : '1' }) });
+            } finally {
+                refreshModule('players');
+            }
         };
         dbg.append(toggle);
         r.append(dbg);
 
         const btn = el('button', 'small', 'delete');
-        btn.onclick = async () => {
-            if (!confirm('Delete player ' + u.id + '?')) return;
-            await api('delete_player', { method: 'POST', body: form({ id: u.id }) });
-            refreshModule('players');
-        };
+        btn.onclick = () => confirmModal('Delete player', 'Delete player ' + u.id + '?', 'Delete',
+            async () => {
+                await api('delete_player', { method: 'POST', body: form({ id: u.id }) });
+                refreshModule('players');
+            });
         const td = el('td');
         td.append(btn);
         r.append(td);
@@ -2927,8 +2921,11 @@ function renderReports(box, d) {
         const btn = el('button', 'small', 'dismiss');
         btn.onclick = async () => {
             btn.disabled = true;
-            await api('report_dismiss', { method: 'POST', body: form({ rid: r.rid }) });
-            refreshModule('players');
+            try {
+                await api('report_dismiss', { method: 'POST', body: form({ rid: r.rid }) });
+            } finally {
+                refreshModule('players');
+            }
         };
         const td = el('td');
         td.append(btn);
@@ -2959,11 +2956,11 @@ function renderScores(box, d) {
             lvl.append(star);
         }
         const btn = el('button', 'small', 'delete');
-        btn.onclick = async () => {
-            if (!confirm('Delete score by ' + s.name + '?')) return;
-            await api('delete_score', { method: 'POST', body: form({ id: s.id }) });
-            refreshModule('players');
-        };
+        btn.onclick = () => confirmModal('Delete score', 'Delete score by ' + s.name + '?', 'Delete',
+            async () => {
+                await api('delete_score', { method: 'POST', body: form({ id: s.id }) });
+                refreshModule('players');
+            });
         const td = el('td');
         td.append(btn);
         r.append(td);
@@ -3293,7 +3290,7 @@ const MODULES = [
         async refresh(box) {
             const d = await api('settings');
             box.replaceChildren();
-            const form = el('form');
+            const frm = el('form');
             const table = el('table');
             // Over the label, the key and the help text, so a row is found by
             // whichever of the three the operator has in mind.
@@ -3322,7 +3319,7 @@ const MODULES = [
                 input.type = s.type === 'str' ? 'text' : 'number';
                 input.name = s.key;
                 if (s.type !== 'str') input.min = '0';
-                input.value = s.value;
+                input.defaultValue = s.value;
                 const val = el('td');
                 val.append(input);
                 r.append(label, val, el('td', 'muted', 'default ' + s.default));
@@ -3330,19 +3327,31 @@ const MODULES = [
                 table.append(r);
             }
             applyFilter();
-            form.append(table);
+            frm.append(table);
             // "Apply and Save": these settings take effect on the next
             // request, not on a restart - the button says so.
             const save = el('button', '', 'Apply and Save');
             save.type = 'submit';
-            form.append(save);
-            form.onsubmit = async (ev) => {
+            frm.append(save);
+            frm.onsubmit = async (ev) => {
                 ev.preventDefault();
-                const res = await api('settings_save', { method: 'POST', body: new FormData(form) });
-                alert(res.ok ? 'Saved.' : 'Failed: ' + res.error);
+                // Only what was changed here: the card heads save their
+                // intervals on their own, and this table is as old as its
+                // last refresh.
+                const body = new FormData();
+                for (const i of frm.elements) {
+                    if (i.name && i.value !== i.defaultValue) body.append(i.name, i.value);
+                }
+                try {
+                    await api('settings_save', { method: 'POST', body });
+                    await reloadSettings();
+                    alert('Saved.');
+                } catch (e) {
+                    alert('Failed: ' + e.message);
+                }
                 refreshModule('config');
             };
-            box.append(form);
+            box.append(frm);
 
             const row2 = el('div', 'exportrow');
             const exp = el('a', '', 'Export config');
@@ -3355,11 +3364,14 @@ const MODULES = [
             impLabel.append(impFile);
             impFile.onchange = async () => {
                 if (!impFile.files.length) return;
-                if (!confirm('Apply this configuration to the server?')) { impFile.value = ''; return; }
-                const body = form({ config: await impFile.files[0].text() });
-                const res = await api('config_import', { method: 'POST', body });
-                alert(res.ok ? 'Config imported.' : 'Failed: ' + res.error);
-                refreshModule('config');
+                const text = await impFile.files[0].text();
+                impFile.value = '';
+                confirmModal('Import configuration', 'Apply this configuration to the server?',
+                    'Apply it', async () => {
+                        await api('config_import', { method: 'POST', body: form({ config: text }) });
+                        await reloadSettings();
+                        refreshModule('config');
+                    });
             };
             row2.append(exp, impLabel);
             box.append(row2);
@@ -3467,15 +3479,15 @@ const MODULES = [
             const rbtn = el('button', '', 'Restore');
             rbtn.type = 'submit';
             restore.append(rbtn);
-            restore.onsubmit = async (ev) => {
+            restore.onsubmit = (ev) => {
                 ev.preventDefault();
-                if (!confirm('Replace the LIVE database with this file?')) return;
-                const body = new FormData(restore);
-                const res = await api('backup_restore', { method: 'POST', body });
-                alert(res.ok
-                    ? 'Restored. The replaced database is kept as ' + res.snapshot + '.'
-                    : 'Failed: ' + res.error);
-                refreshAll();
+                confirmModal('Restore database', 'Replace the LIVE database with this file?',
+                    'Replace it', async () => {
+                        const res = await api('backup_restore',
+                            { method: 'POST', body: new FormData(restore) });
+                        alert('Restored. The replaced database is kept as ' + res.snapshot + '.');
+                        refreshAll();
+                    });
             };
             box.append(restore);
         },
@@ -3521,6 +3533,7 @@ function markSort(ths, col, asc) {
 }
 
 function sortable(table, id) {
+    table._sortId = id;
     const ths = table.querySelectorAll('th');
     ths.forEach((th) => th.classList.add('sortable'));
     const st = sortState[id];
@@ -3544,9 +3557,9 @@ function sortable(table, id) {
             const cols = Array.from(tbl.querySelectorAll('th'));
             const col = cols.indexOf(th);
             if (col < 0) return;
-            const cur = sortState[id];
+            const cur = sortState[tbl._sortId];
             const asc = !(cur && cur.col === col && cur.asc);
-            sortState[id] = { col, asc };
+            sortState[tbl._sortId] = { col, asc };
             markSort(cols, col, asc);
             sortRows(tbl, col, asc);
         });
@@ -3648,10 +3661,18 @@ const lastGauges = {};
 const LIVE = ['alerts'];
 
 const settings = {};
-const timers = {};
+let clock = 0;
 
 async function loadSettings() {
     for (const s of (await api('settings')).settings) settings[s.key] = s.value;
+}
+
+// After a save on the Configuration card: the card heads and the clock take
+// the new intervals without a page reload.
+async function reloadSettings() {
+    await loadSettings();
+    for (const i of document.querySelectorAll('input[data-key]')) i.value = settings[i.dataset.key];
+    applyIntervals();
 }
 
 // ONE clock for the whole dashboard. Timers of their own would share a
@@ -3703,15 +3724,8 @@ function periodOf(id) {
     return m ? period(m) : 0;
 }
 
-function stopIntervals() {
-    for (const name of Object.keys(timers)) {
-        clearInterval(timers[name]);
-        delete timers[name];
-    }
-}
-
 function applyIntervals() {
-    stopIntervals();
+    clearInterval(clock);
     for (const id of Object.keys(nextDue)) {
         delete nextDue[id];
     }
@@ -3725,7 +3739,7 @@ function applyIntervals() {
     if (document.hidden) {
         return;
     }
-    timers.clock = setInterval(tick, CLOCK_MS);
+    clock = setInterval(tick, CLOCK_MS);
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -3754,6 +3768,7 @@ function intervalControl(key, title, slim) {
     input.type = 'number';
     input.min = '0';
     input.value = settings[key];
+    input.dataset.key = key;
     input.title = title + ' in seconds (0 = off)';
     input.onchange = async () => {
         const secs = Math.max(0, parseInt(input.value, 10) || 0);

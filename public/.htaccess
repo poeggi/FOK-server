@@ -104,8 +104,7 @@
 # it would land in the client's offset as if it were network delay.
 #
 # php -S ignores .htaccess entirely, so nothing here is covered by the
-# smoke test: only real Apache can prove it works. Verified on live in
-# 0.16.3, which is why this shipped alone first.
+# smoke test: only real Apache can prove it works.
 #
 # no-store is not optional: a cached timestamp is a wrong clock. The
 # immutable rule above matches on extension and never sees this file, but

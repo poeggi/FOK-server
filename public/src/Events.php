@@ -183,8 +183,8 @@ final class Events
             'ach_name' => $row['ach_name'] === null ? null : (string)$row['ach_name'],
             'ach_desc' => $row['ach_desc'] === null ? null : (string)$row['ach_desc'],
             'ach_icon' => $row['ach_icon'] === null ? null : (string)$row['ach_icon'],
-            'monitor_allowed' => (int)($row['monitor_allowed'] ?? 1) === 1,
-            'monitor' => ($row['monitor'] ?? null) === null ? null : (string)$row['monitor'],
+            'monitor_allowed' => (int)$row['monitor_allowed'] === 1,
+            'monitor' => $row['monitor'] === null ? null : (string)$row['monitor'],
             'created' => (int)$row['created'],
             'ended_at' => $row['ended_at'] === null ? null : (int)$row['ended_at'],
         ];
@@ -528,7 +528,9 @@ final class Events
      */
     public static function monitorHolder(array $card): ?string
     {
-        if (!Caps::apcu()) {
+        // An event that stops offering a monitor has none from that moment,
+        // whatever is left of the lease.
+        if (!$card['monitor_allowed'] || !Caps::apcu()) {
             return null;
         }
         $held = apcu_fetch(self::MON . $card['eid'], $ok);
@@ -988,6 +990,9 @@ final class Events
         if ($changed) {
             self::forgetMine($id);
             self::forgetCounts($eid);
+            if ($set === 'none' || $set === 'banned') {
+                self::releaseMonitor($eid, $id);
+            }
             // A row that stops being the monitor stops being the RESERVED
             // one too. setMonitorId keeps the column and the row together
             // in the other direction; without this the column can outlive

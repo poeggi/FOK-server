@@ -29,7 +29,7 @@ require_once __DIR__ . '/Turn.php';
 final class Housekeeping
 {
     /**
-     * The hourly reaping (see Util::watch).
+     * The hourly reaping (see Util::hourly).
      *
      * Every age here is measured in DAYS deliberately. The shortest span an
      * operator can enter is still three orders of magnitude above the
@@ -41,24 +41,13 @@ final class Housekeeping
      */
     public static function sweep(): array
     {
-        // Runs inline in whichever client request drew the hourly straw, so
-        // losing the writer lock here would turn that client's request into
-        // a 500. Every statement below is a DELETE, which makes the whole
-        // sweep safe to re-run: what a first attempt removed is simply not
-        // there for the second.
-        return Db::retry(static fn(): array => self::run());
-    }
-
-    /** @return array<string,int> */
-    private static function run(): array
-    {
         $db = Db::get();
         $now = time();
         $nowMs = $now * 1000;
         $out = [];
         // One row per PAIR, written once and only stamped afterwards, so
         // the table grows by a row for every pair that ever played and
-        // never shrinks. Only the item registry reads it now, two minutes
+        // never shrinks. Only the item registry reads it, two minutes
         // back (Items::matchDeadline and the match sweep beside it, whose
         // no-row fallback is the mint stamp - long expired at this age).
         // What a client is TOLD about a duel comes from the presence entry

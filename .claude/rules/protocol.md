@@ -61,8 +61,7 @@ window that expires when neither arrives.
 
 - The edge IN is start.php (both peers call it where play begins), not
   the heartbeat. The announcement runs AFTER Starts::request issued a
-  start; a 409 means the caller is not in the pair's current run. A
-  tournament match calls start.php like any duel.
+  start. A tournament match calls start.php like any duel.
 - The edge OUT is `duel_end` on hello: a bye goes peer-to-peer once the
   DataChannel is open, so the end must be stated. A hello may carry
   duel_end and duel_with together; the end is applied first.

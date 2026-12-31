@@ -348,9 +348,6 @@ final class Load
     /** User plus system time of this process, in seconds. */
     private static function cpu(): float
     {
-        if (!function_exists('getrusage')) {
-            return 0.0;
-        }
         $r = getrusage();
         return (float)($r['ru_utime.tv_sec'] ?? 0) + (float)($r['ru_utime.tv_usec'] ?? 0) / 1e6
             + (float)($r['ru_stime.tv_sec'] ?? 0) + (float)($r['ru_stime.tv_usec'] ?? 0) / 1e6;

@@ -166,7 +166,7 @@ while (!Signals::any($id) && ($delta === null || $delta['rows'] === [])
     usleep(FOK_POLL_CHECK_USEC);
     // What a friend's transition wakes. One shared-memory read per turn,
     // and it is a read of two stamps, never of the friends themselves.
-    if ($fs !== null && FriendFeed::pending($id, $fs)) {
+    if ($fs !== null && FriendFeed::pending($id, $delta['at'])) {
         $delta = FriendFeed::delta($id, $fs);
     }
 }
@@ -185,6 +185,7 @@ $out = [
 ];
 if ($roster !== null) {
     $out['friends'] = $roster;
+    $out['blocked'] = Friends::blockedIds($id);
 }
 if ($tourneys !== null) {
     $out['tourneys'] = $tourneys;

@@ -148,10 +148,9 @@ final class Backup
      * replaced rows, and the unfolded counters would fold into the restored
      * history.
      *
-     * Only the per-environment stores (FOK_APCU_NS) go. The bare-prefix ones
-     * - mailbox, holds, tournaments - can be shared with the other
-     * environment on one FPM pool and hold nothing read out of a database;
-     * they lapse on their own TTLs.
+     * What stays: a running tournament, which is state of its own and no
+     * mirror of any row, and the bare-prefix stores (mailbox, holds), which
+     * the other environment on one FPM pool can share.
      */
     private static function forgetEphemeral(): void
     {
@@ -160,5 +159,9 @@ final class Backup
         Matchmaking::dropQueue();
         Counters::dropBuffer();
         FriendFeed::dropAll();
+        // The event cards, member rows and counts, and the block lists.
+        foreach (['ev:', 'em:', 'en:', 'bl:'] as $prefix) {
+            Caps::dropKeys(FOK_APCU_NS . $prefix);
+        }
     }
 }

@@ -6,11 +6,9 @@ require_once __DIR__ . '/Config.php';
 /**
  * A byte-mode QR encoder, emitting the module matrix and inline SVG.
  *
- * WHY THIS EXISTS AT ALL: the live event pass is drawn by the CLIENT, whose
- * encoder (FOK-snake js/qr.js) is a fixed version 3 / level L / mask 0 and
- * tops out at 53 text bytes. The PRINTED key URL is 63 bytes and wants a
- * sturdier level, so the server needs an encoder of its own - generalised
- * over versions, levels and masks where the client's is nailed down.
+ * The live event pass is drawn by the CLIENT (FOK-snake js/qr.js, a fixed
+ * version 3 / level L / mask 0). The printed key URL has the same shape and
+ * the same 53 text bytes, and this draws it for the poster.
  *
  * It is the same mathematics: GF(256) with reducer 0x11D, the same
  * Reed-Solomon divisor, the same format BCH (0x537 / 0x5412), the same
@@ -19,9 +17,8 @@ require_once __DIR__ . '/Config.php';
  * the matrix module for module against the vector the client's test pins.
  * The two encoders are held to each other, so neither can drift alone.
  *
- * Scope: versions 1 to 6. Version 7 is where a QR gains a version-information
- * block, and nothing here needs one - version 5 at level M already holds 84
- * bytes against a 63-byte URL. Levels L and M only, for the same reason.
+ * Scope: versions 1 to 6 (version 7 is where a QR gains a version-information
+ * block), levels L and M.
  *
  * No composer, no CDN, no image library: the output is an SVG string, and the
  * only consumer is the admin print page.
@@ -76,34 +73,15 @@ final class Qr
         return $blocks * $perBlock - 2;
     }
 
-    /** The smallest version of $level that holds $text, or 0 for none. */
-    public static function fit(string $text, string $level): int
-    {
-        foreach (array_keys(self::BLOCKS) as $v) {
-            if (strlen($text) <= self::capacity($v, $level)) {
-                return $v;
-            }
-        }
-        return 0;
-    }
-
     /**
      * The module matrix: $m[$row][$col] true for a dark module.
      *
-     * $mask -1 picks the lowest-penalty mask by the standard's four rules,
-     * which is what a printed code wants; naming one pins the output, which
-     * is what the compatibility vector needs.
-     *
      * @return array{size: int, version: int, level: string, mask: int, m: list<list<bool>>}
      */
-    public static function matrix(string $text, string $level = 'M',
-                                  int $version = 0, int $mask = -1): array
+    public static function matrix(string $text, string $level, int $version, int $mask): array
     {
         if (!isset(self::LEVELS[$level])) {
             throw new InvalidArgumentException('qr: unknown ecc level');
-        }
-        if ($version === 0) {
-            $version = self::fit($text, $level);
         }
         if (!isset(self::BLOCKS[$version])) {
             throw new InvalidArgumentException('qr: unsupported version');
@@ -111,21 +89,7 @@ final class Qr
         if (strlen($text) > self::capacity($version, $level)) {
             throw new InvalidArgumentException('qr: payload too long for the version');
         }
-        $cw = self::codewords($text, $version, $level);
-        if ($mask >= 0) {
-            return self::draw($text, $version, $level, $mask, $cw);
-        }
-        $best = null;
-        $bestScore = PHP_INT_MAX;
-        for ($m = 0; $m < 8; $m++) {
-            $q = self::draw($text, $version, $level, $m, $cw);
-            $score = self::penalty($q['m'], $q['size']);
-            if ($score < $bestScore) {
-                $bestScore = $score;
-                $best = $q;
-            }
-        }
-        return $best ?? self::draw($text, $version, $level, 0, $cw);
+        return self::draw($text, $version, $level, $mask, self::codewords($text, $version, $level));
     }
 
     /**
@@ -133,8 +97,8 @@ final class Qr
      * units and $quiet the light margin, in modules - four is the standard's
      * minimum and a printed code that loses it stops scanning.
      */
-    public static function svg(string $text, string $level = 'M', int $version = 0,
-                               int $mask = -1, int $scale = 8, int $quiet = 4): string
+    public static function svg(string $text, string $level, int $version, int $mask,
+                               int $scale = 8, int $quiet = 4): string
     {
         $q = self::matrix($text, $level, $version, $mask);
         $n = $q['size'] + 2 * $quiet;
@@ -414,78 +378,5 @@ final class Qr
         }
         return ['size' => $s, 'version' => $version, 'level' => $level,
                 'mask' => $mask, 'm' => $m];
-    }
-
-    /**
-     * The standard's four penalty rules, used only to choose a mask. Lower is
-     * better; the absolute number means nothing outside that comparison.
-     */
-    private static function penalty(array $m, int $s): int
-    {
-        $score = 0;
-        // Rule 1: runs of five or more of one colour, in rows and columns.
-        for ($i = 0; $i < $s; $i++) {
-            for ($dir = 0; $dir < 2; $dir++) {
-                $run = 1;
-                for ($j = 1; $j < $s; $j++) {
-                    $a = $dir === 0 ? $m[$i][$j] : $m[$j][$i];
-                    $b = $dir === 0 ? $m[$i][$j - 1] : $m[$j - 1][$i];
-                    if ($a === $b) {
-                        $run++;
-                        continue;
-                    }
-                    if ($run >= 5) {
-                        $score += 3 + ($run - 5);
-                    }
-                    $run = 1;
-                }
-                if ($run >= 5) {
-                    $score += 3 + ($run - 5);
-                }
-            }
-        }
-        // Rule 2: every 2x2 block of one colour.
-        for ($y = 0; $y < $s - 1; $y++) {
-            for ($x = 0; $x < $s - 1; $x++) {
-                $v = $m[$y][$x];
-                if ($v === $m[$y][$x + 1] && $v === $m[$y + 1][$x] && $v === $m[$y + 1][$x + 1]) {
-                    $score += 3;
-                }
-            }
-        }
-        // Rule 3: the finder-like 1:1:3:1:1 run with four light modules beside
-        // it, which is what a scanner mistakes for a finder.
-        $bad = [true, false, true, true, true, false, true, false, false, false, false];
-        $badRev = array_reverse($bad);
-        for ($i = 0; $i < $s; $i++) {
-            for ($j = 0; $j + 11 <= $s; $j++) {
-                $row = [];
-                $col = [];
-                for ($k = 0; $k < 11; $k++) {
-                    $row[] = $m[$i][$j + $k];
-                    $col[] = $m[$j + $k][$i];
-                }
-                foreach ([$bad, $badRev] as $pat) {
-                    if ($row === $pat) {
-                        $score += 40;
-                    }
-                    if ($col === $pat) {
-                        $score += 40;
-                    }
-                }
-            }
-        }
-        // Rule 4: how far the dark proportion strays from half.
-        $dark = 0;
-        foreach ($m as $row) {
-            foreach ($row as $v) {
-                if ($v) {
-                    $dark++;
-                }
-            }
-        }
-        $pct = (int)floor($dark * 100 / ($s * $s));
-        $score += 10 * (int)floor(abs($pct - 50) / 5);
-        return $score;
     }
 }

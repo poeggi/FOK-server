@@ -47,10 +47,9 @@ final class Matchmaking
      */
     private const MATCH = FOK_APCU_NS . 'mm:m:';
 
-    // A delivered match waits for the peer's next poll. The client polls at
-    // 1-2 Hz, so this only has to outlast a client that stopped asking - and
-    // only until the pairing it names would be stale anyway.
-    private const MATCH_TTL = 300;
+    // A delivered match waits for the peer's next poll, as long as a queue
+    // entry does.
+    private const MATCH_TTL = FOK_MATCH_WINDOW;
 
     // The busy marker guards one pairing attempt: a handful of adds and
     // deletes. Short enough that a request that dies mid-attempt costs its

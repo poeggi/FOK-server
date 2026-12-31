@@ -14,7 +14,7 @@ The server never carries a byte of it.
 The server holds the TURN KEY that mints credentials: key_id and
 key_token (the TURN app's Token ID and API token) in
 fok-server-data/turn.json (staging: fok-server-data-staging/), put there
-by hand with tools/put-turn.ps1 from ~/.fok-server-turn.json. No file,
+by hand with tools/put-turn.ps1 from ~/.secrets/fok-server-turn.json. No file,
 no TURN offered. The key is in no answer, no log line, no admin
 payload. Neither is a credential's USERNAME: it names the credential for
 a revoke and is half of it.
@@ -146,15 +146,12 @@ pair (measure at dc.onopen and 5 s later).
 
 ## The HTTP relay is withdrawn
 
-TURN replaces it. deprecated/relay/ holds the code for reference; its
-README says what it is, how it was wired in, and why it went.
+TURN replaces it. The code is out of the tree; the last release that
+wired it in is 1.20.1 (commit 6f92356).
 
-- deprecated/relay/ sits OUTSIDE public/, so the deploy never copies it.
-  Nothing under public/ may require a file from it, and nothing re-adds
-  a relay concept to a shared class. The smoke asserts that relay.php
-  answers 404 locally and that invite-relay / accept-relay are refused
-  as `invalid type` everywhere.
-- No test runs the relay code and none should. It is not maintained.
+- Nothing re-adds a relay concept to a shared class. The smoke asserts
+  that relay.php answers 404 locally and that invite-relay / accept-relay
+  are refused as `invalid type` everywhere.
 - The withdrawal did not move the API. docs/API.md names no relay at
   all; the two signal types fall under its `invalid type` rule.
 - A relay that scales needs an event loop (one socket per connection).

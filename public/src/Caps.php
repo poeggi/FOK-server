@@ -166,7 +166,7 @@ final class Caps
 
         $add('php', 'PHP', PHP_VERSION . ' (' . PHP_SAPI . ')', 'good');
 
-        $opcache = extension_loaded('Zend OPcache') && (bool)ini_get('opcache.enable');
+        $opcache = (bool)ini_get('opcache.enable');
         $add('opcache', 'OPcache', $opcache ? 'on' : 'off', $opcache ? 'good' : 'bad',
             $opcache ? '' : 'every request recompiles the sources');
 

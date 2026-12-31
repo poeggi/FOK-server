@@ -12,7 +12,7 @@
  * no .pane child simply scrolls as a whole - also fine, same cap.
  *
  * Nothing here may set a height in a component rule: heights come from
- * --pane-h alone, or the cards drift apart again (they did, twice).
+ * --pane-h alone, or the cards drift apart.
  */
 
 :root {
@@ -423,7 +423,6 @@ td .trunc { cursor: help; border-bottom: 1px dotted var(--muted); }
 /* Only where a pointer can move off again: on a touch screen the
    highlight would stick to whatever was tapped last. */
 @media (hover: hover) { .stat.pick:hover { border-color: var(--accent); } }
-.stat.on { border-color: var(--accent); }
 
 
 /* ------------------------------------ per-script ranking and 24 h charts */

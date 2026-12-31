@@ -169,9 +169,9 @@ final class Presence
     {
         return Db::retry(static function () use ($id, $ip, $now, $name, $latency, $client, $platform): array {
             $st = Db::get()->prepare(
-                'INSERT INTO players (id, ip, ipnet, first_seen, last_seen, hello_count, name, latency, client, platform)
-                 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-                 ON CONFLICT (id) DO UPDATE SET ip = excluded.ip, ipnet = excluded.ipnet,
+                'INSERT INTO players (id, ip, first_seen, last_seen, hello_count, name, latency, client, platform)
+                 VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
+                 ON CONFLICT (id) DO UPDATE SET ip = excluded.ip,
                      last_seen = excluded.last_seen, hello_count = hello_count + 1,
                      name = COALESCE(excluded.name, players.name),
                      latency = COALESCE(excluded.latency, players.latency),
@@ -179,7 +179,7 @@ final class Presence
                      platform = COALESCE(excluded.platform, players.platform)
                  RETURNING name, debug, client, platform'
             );
-            $st->execute([$id, $ip, Util::ipNet($ip), $now, $now, $name, $latency, $client, $platform]);
+            $st->execute([$id, $ip, $now, $now, $name, $latency, $client, $platform]);
             $row = $st->fetch();
             // An INSERT ... RETURNING is a write: finish it before anything
             // else touches the database, this retry included (see Db).
@@ -831,9 +831,6 @@ final class Presence
             }
             if (array_key_exists('debug_active', $r)) {
                 $r['debug_active'] = (bool)$e['dbg'];
-            }
-            if (array_key_exists('accept_until', $r)) {
-                $r['accept_until'] = (int)$e['accept'];
             }
             if (array_key_exists('online', $r)) {
                 $r['online'] = (int)$e['seen'] >= $cut;

@@ -144,8 +144,7 @@ function poll(string $action): ?array
         case 'stats':
             return AdminData::stats();
         case 'conns':
-            return ['now' => time(), 'online_window' => FOK_ONLINE_WINDOW + FOK_BEAT_JITTER,
-                'conns' => ConnTrack::listPresence()];
+            return ['now' => time(), 'conns' => ConnTrack::listPresence()];
         case 'duels':
             return ['now' => time(), 'duels' => ConnTrack::listDuels(),
                 'tourneys' => Tournament::listLive()];
@@ -202,9 +201,11 @@ const AUDIT = [
     'token_reset' => 'reset the identity token of',
     'debug_delete' => 'deleted debug datasets',
     'delete_score' => 'deleted score',
+    'report_dismiss' => 'dismissed the report',
     'alerts_seen' => 'marked the alerts seen',
     'alerts_clear' => 'cleared the alerts',
     'disputes_review' => 'marked the item disputes reviewed of',
+    'item_resolve' => 'resolved the frozen item',
     'caps_refresh' => 're-assessed the host capabilities',
     'log_clear' => 'cleared the server log',
     'clear_stats' => 'cleared the traffic statistics',
@@ -235,7 +236,7 @@ if (isset(AUDIT[$action])) {
     // it. It is client input, so it is cut down to a printable subset and
     // capped - a crafted field must not be able to forge log lines of its own.
     $target = (string)($_POST['eid'] ?? $_POST['id'] ?? $_POST['tid'] ?? $_POST['pins']
-        ?? $_GET['id'] ?? '');
+        ?? $_POST['uid'] ?? $_POST['rid'] ?? $_GET['id'] ?? '');
     $target = substr((string)preg_replace('/[^0-9a-zA-Z,_.-]/', '', $target), 0, 64);
     // A rename names where the target went as well.
     $to = substr((string)preg_replace('/[^0-9a-zA-Z]/', '', (string)($_POST['to'] ?? '')), 0, 8);
@@ -301,7 +302,7 @@ switch ($action) {
             //                    single SQLite writer
             //   deferred_flush - can the response be handed over before the
             //                    bookkeeping runs (see Util::defer)
-            'opcache' => extension_loaded('Zend OPcache') && (bool)ini_get('opcache.enable'),
+            'opcache' => (bool)ini_get('opcache.enable'),
             'apcu' => function_exists('apcu_enabled') && apcu_enabled(),
             'deferred_flush' => function_exists('fastcgi_finish_request'),
             'db_boot_us' => (int)round(Db::bootUs()),
@@ -854,7 +855,7 @@ switch ($action) {
     case 'settings_save':
         requirePost();
         // The whole form, validated first and written as one (see
-        // Settings::setMany): the card posts every key it shows.
+        // Settings::setMany): the card posts the keys that were changed.
         $map = [];
         foreach (Settings::DEFS as $key => $def) {
             if (!isset($_POST[$key])) {

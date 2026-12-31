@@ -736,6 +736,17 @@ ok($desyncs() === $wasDesync, 'and routine expiry raises no alert');
 Signals::send('aaaaaaaa', 'bbbbbbbb', 'ice', 'two');
 ok(Signals::any('bbbbbbbb'), 'the re-seeded mailbox sees the next signal');
 ok(count(Signals::take('bbbbbbbb')) === 1, 'and delivers it');
+// The same expiry with nobody reading in between: the ack stands above the
+// sequence that starts over.
+Signals::send('aaaaaaaa', 'bbbbbbbb', 'ice', 'a');
+Signals::send('aaaaaaaa', 'bbbbbbbb', 'ice', 'b');
+Signals::take('bbbbbbbb');
+$wasDesync = $desyncs();
+apcu_delete('fok:sg:bbbbbbbb:seq');
+Signals::send('aaaaaaaa', 'bbbbbbbb', 'ice', 'c');
+ok(Signals::any('bbbbbbbb') && count(Signals::take('bbbbbbbb')) === 1,
+    'a sequence that starts over before the next read hides nothing');
+ok($desyncs() === $wasDesync, 'and raises no alert');
 
 // The other half: a sequence still PRESENT and below the ack cannot happen
 // without an eviction, and that one is worth waking somebody for.
@@ -867,7 +878,7 @@ ok(duelOf('aaaaaaaa')['state'] === 'ended', "the real peer's bye ends it (it lin
 connWipe();
 
 // The relay's two signal types are not accepted: the relay is not deployed
-// (deprecated/relay/), so a handshake for it would lead nowhere.
+// here, so a handshake for it would lead nowhere.
 ok(!in_array('invite-relay', Signals::TYPES, true) && !in_array('accept-relay', Signals::TYPES, true),
     'the relay signal types are not client-sendable');
 
@@ -1648,6 +1659,19 @@ ok((int)$froze['frozen'] === 1 && $froze['frozen_why'] === 'tag_invalid'
     'and the freeze records the verdict that reached it and the moment it did');
 $was = (int)$froze['frozen_at'] - 3600;
 $idb->prepare('UPDATE items SET frozen_at = ? WHERE uid = ?')->execute([$was, $u4]);
+
+// Anybody can open a match between two ids of their own, so a forged tag
+// there must not reach an instance neither of them owns.
+$foreign = Items::mint('ff88ff88', 'halo', 'box')['uid'];
+$res = Items::claim('bb22bb22', $m4['mid'], $foreign, 'aa11aa11', 'bb22bb22', 21, 0, 'ws4b',
+    Ledger::mac($m4['sec_b'], $m4['mid'], 21, 'ws4b'), '0123456789abcdef');
+ok(!$res['ok'] && $res['error'] === 'tag invalid', 'a forged tag on a stranger\'s item is refused');
+$fst = $idb->prepare('SELECT frozen FROM items WHERE uid = ?');
+$fst->execute([$foreign]);
+$foreignFrozen = (int)$fst->fetchColumn();
+$fst->closeCursor();
+ok($foreignFrozen === 0, 'and leaves the item in play');
+$idb->prepare('DELETE FROM items WHERE uid = ?')->execute([$foreign]);
 Items::claim('bb22bb22', $m4['mid'], $u4, 'aa11aa11', 'bb22bb22', 21, 0, 'ws5',
     Ledger::mac($m4['sec_b'], $m4['mid'], 21, 'ws5'), 'fedcba9876543210');
 $st->execute([$u4]);
@@ -1690,6 +1714,8 @@ ok($found[0]['state'] === 'released',
     'and it outlives the resolve, which is what the instance can no longer say');
 ok(Items::disputesOf('aa11aa11') === [],
     'the player who did not make the claim has none');
+ok(is_int(AdminData::disputes('bb22bb22')['tagged']) && !isset(AdminData::disputes('bb22bb22')['ok']),
+    'the tagged-claims count does not hide behind the answer\'s own ok');
 
 // Reviewing is an operator saying "I have read this", never a verdict undone:
 // it takes the player off the queue and moves no item and no tally.
@@ -1727,6 +1753,8 @@ $st->closeCursor();
 ok(count($verdicts) === 1 && $verdicts[0]['from_id'] === $before['owner']
     && $verdicts[0]['to_id'] === 'ee55ee55',
     'and the ledger records who it was taken from and who it went to');
+ok((int)$idb->query("SELECT MAX(at) FROM ledger WHERE kind = 'resolve'")->fetchColumn() > 1000000000000,
+    'stamped in ms like every other ledger row');
 
 $m5 = Items::openMatch($idb, 'aa11aa11', 'bb22bb22', Util::nowMs());
 $u5 = Items::mint('aa11aa11', 'visor', 'box')['uid'];
@@ -1751,16 +1779,12 @@ $view = (array)AdminData::item($u4)['names'];
 ok(($view['aa11aa11'] ?? null) === 'srv-CI-alice',
     'so an instance names everyone its ledger still mentions');
 
-// The legacy amnesty: one-time, idempotent, and the server's own list wins.
+// The legacy amnesty: one-time and idempotent.
 Presence::touch('cc33cc33', '1.2.3.4');
-ok(count(Items::seed('cc33cc33', ['cap', 'cap', 'NOT AN ID', 'scarf'], null)) === 2,
+ok(count(Items::seed('cc33cc33', ['cap', 'cap', 'NOT AN ID', 'scarf'])) === 2,
     'the legacy seed dedupes repeats and drops malformed ids');
-ok(count(Items::seed('cc33cc33', ['jetpack'], null)) === 2,
+ok(count(Items::seed('cc33cc33', ['jetpack'])) === 2,
     'the amnesty is one-time: a second seed mints nothing');
-Presence::touch('dd44dd44', '1.2.3.4');
-$vaulted = Items::seed('dd44dd44', ['from_client'], ['from_vault']);
-ok(count($vaulted) === 1 && $vaulted[0]['item_id'] === 'from_vault',
-    'the list the server already holds wins over the one the client submits');
 
 // Minting is client-trusted, so it is capped per hour rather than proved.
 Settings::set('mint_max_per_hour', 1);
@@ -1866,7 +1890,36 @@ $tail = false;
 Util::defer(static function () use (&$tail): void {
     $tail = true;
 });
+// An interrupted migration leaves nothing half done: the second column of
+// step 51 is made to fail, and the first must not stay behind.
+Db::close();
+gc_collect_cycles();
+$half = new PDO('sqlite:' . FOK_DB_FILE, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$half->exec('ALTER TABLE players DROP COLUMN client');
+$half->exec('PRAGMA user_version = 50');
+$half = null;
+$threw = false;
+try {
+    Db::get();
+} catch (PDOException $e) {
+    $threw = str_contains($e->getMessage(), 'platform');
+    unset($e);
+}
+gc_collect_cycles();
+$half = new PDO('sqlite:' . FOK_DB_FILE, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$cols = array_column($half->query('PRAGMA table_info(players)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+ok($threw && !in_array('client', $cols, true)
+    && (int)$half->query('PRAGMA user_version')->fetchColumn() === 50,
+    'a migration that fails midway rolls back whole');
+$half->exec('ALTER TABLE players DROP COLUMN platform');
+$half = null;
+ok((int)Db::get()->query('PRAGMA user_version')->fetchColumn() === Db::schemaVersion(),
+    'and the next request runs it from the start');
+apcu_store(FOK_APCU_NS . 'ev:ZZZZ', ['x'], 300);
+apcu_store(FOK_APCU_NS . 'bl:aaaaaaaa', ['bbbbbbbb'], 300);
 Backup::restore(FOK_BACKUP_DIR . '/' . $name);
+ok(!apcu_exists(FOK_APCU_NS . 'ev:ZZZZ') && !apcu_exists(FOK_APCU_NS . 'bl:aaaaaaaa'),
+    'a restore drops the event and block caches of the replaced rows');
 ok(Presence::entryOf('deadbeef') === null, 'a restore empties the presence store');
 Util::runDeferred();
 ok($tail === false, 'the tail queued before a restore never runs');
@@ -2162,6 +2215,53 @@ ok($v2['bracket'][0]['winner'] === null, 'and it has no winner at all');
 $dz = Tournament::detail($tid2);
 ok($dz['cursor'] === 'final' && $dz['wait'] === 'frozen' && $dz['wait_left_ms'] === null,
     'and the operator view calls it frozen, with no deadline behind it');
+
+// ---- A knockout of more than one round --------------------------------
+// The roles sheet counts within the round, and a tournament a deadline ends
+// is booked once.
+$ko = ['7c000001', '7c000002', '7c000003', '7c000004', '7c000005'];
+foreach ($ko as $p) {
+    Presence::touch($p, '127.0.0.1');
+}
+$booked = static fn(): int => (int)Db::get()->query(
+    "SELECT COALESCE(SUM(value), 0) FROM counters WHERE bucket = '0total' AND metric = 'tourney_finished'"
+)->fetchColumn();
+$koBreak = Settings::int('tournament_break_ms');
+Settings::set('tournament_break_ms', 0);
+$tidK = Tournament::create($ko[0], false)['tid'];
+foreach (array_slice($ko, 1) as $p) {
+    Tournament::join($p, $tidK);
+}
+Tournament::start($ko[0], $tidK);
+$sheets = [];
+for ($i = 0; $i < 60; $i++) {
+    $vk = Tournament::view($ko[0], $tidK);
+    if ($vk['state'] !== 'running') {
+        break;
+    }
+    if ($vk['cursor'] === null) {
+        Tournament::proceed($ko[0], $tidK);
+        continue;
+    }
+    $sheets[$vk['cursor']] = $vk['roles'];
+    [$x, $y] = $vk['roles']['players'];
+    Tournament::report($x, $tidK, $vk['cursor'], 'win', [10, 3], null);
+    if ($vk['cursor'] !== 'final') {
+        Tournament::report($y, $tidK, $vk['cursor'], 'loss', [3, 10], null);
+        continue;
+    }
+    $raw = TourneyStore::get($tidK);
+    $raw['data']['results']['final']['reports'][$x]['at'] -= Settings::int('tournament_result_ms') + 1000;
+    TourneyStore::put($raw);
+    $was = $booked();
+    ok(Tournament::view($ko[0], $tidK)['state'] === 'done' && $booked() === $was + 1,
+        'a tournament a deadline ends is booked once');
+}
+$semis = array_values(array_filter($sheets, static fn(array $r): bool => $r['stage'] === 'semi'));
+ok($semis !== [] && $semis[0]['of'] === 2, 'a semifinal is one of two');
+ok(($sheets['final']['stage'] ?? '') === 'final' && $sheets['final']['match'] === 1
+    && $sheets['final']['of'] === 1, 'and the final is the one match of its round');
+Settings::set('tournament_break_ms', $koBreak);
 
 // ---- The clock moves on a participant's mailbox drain -----------------
 // Nothing runs on a timer: a deadline fires on the next request that touches
@@ -2801,9 +2901,12 @@ if (Caps::apcu()) {
 
 // ---- The store's claims ----------------------------------------------
 // A host may run one tournament at a time, and a join code is unique among
-// the OPEN ones. Both are apcu_add(), which is the whole reason a create
-// needs no transaction any more.
+// the OPEN ones. Both are apcu_add(), which is why a create needs no
+// transaction.
 Settings::set('tournament_create_cooldown', 0);
+ok(TourneyStore::claimHost('77000001', 'x') && !TourneyStore::claimHost('77000001', 'y'),
+    'a claim holds before its tournament is stored');
+TourneyStore::releaseHost('77000001');
 $c1 = Tournament::create('77000001', false);
 ok($c1['ok'] === true, 'a host with nothing running can create');
 ok(Tournament::create('77000001', false)['http'] === 409, 'but not a second one at the same time');
@@ -3049,8 +3152,10 @@ apcu_delete(new APCUIterator('/^' . preg_quote(FOK_APCU_NS . 'ct:worst:', '/') .
 Load::flush();
 LoadTxProbe::run();
 Load::flush();
-$txq = Counters::worstList('db_us')[0]['q'] ?? '';
-ok(str_starts_with($txq, 'COMMIT LoadTxProbe::run'),
+// Searched, not taken off the top: a statement slowed by a busy box outranks it.
+$txq = array_values(array_filter(array_column(Counters::worstList('db_us'), 'q'),
+    static fn(string $q): bool => str_starts_with($q, 'COMMIT LoadTxProbe::run')))[0] ?? '';
+ok($txq !== '',
     'a COMMIT is named by the transaction that opened it, not by the plumbing');
 ok(preg_match('/ (\d+)p$/', $txq, $m) === 1 && (int)$m[1] >= 1,
     'and carries the pages it appended to the write-ahead log');
@@ -3248,6 +3353,12 @@ ffEntry($f2, ['chg' => 100000]);
 $d = FriendFeed::delta($me, 1);
 ok(count($d['rows']) === 2 && $d['more'] === false,
     'a page runs past the cap rather than split a stamp tie');
+apcu_delete(FOK_APCU_NS . 'p:' . $f1);
+$d = FriendFeed::delta($me, 0);
+ok($d['more'] === true && $d['at'] > 0, 'a page full of absent friends still moves the cursor');
+$d = FriendFeed::delta($me, $d['at']);
+ok(isset($d['rows'][$f2]) && !isset($d['rows'][$f1]) && $d['more'] === false,
+    'so the friend who is here is reached');
 Settings::set('friends_delta_max', 64);
 
 // The wake: what a held poll checks beside the mailbox.
@@ -3259,6 +3370,14 @@ usleep(2000);
 ok(FriendFeed::pending($me, $cur) === false, 'a quiet roster leaves the hold alone');
 Presence::touchDuel($f1, 'ff550005');
 ok(FriendFeed::pending($me, $cur) === true, 'a friend transition wakes the held poll');
+$cur = Util::nowMs();
+usleep(2000);
+FriendFeed::forgetPair($me, 'ff550005');
+usleep(2000);
+$d = FriendFeed::delta($me, $cur);
+ok($d['rows'] === [] && FriendFeed::pending($me, $cur) === true
+    && FriendFeed::pending($me, $d['at']) === false,
+    'a dropped friendship wakes the hold once, with nothing to report');
 
 // ---- Housekeeping asks for the writer, it never waits for it ---------
 // The hourly pass runs in a deferred tail on some client's worker, so a task
@@ -3778,6 +3897,16 @@ if (Caps::apcu()) {
         'and somebody who never held it cannot give it up on the holder`s behalf');
     Events::releaseMonitor($evMon['eid'], '22227e57');
     ok(Events::monitorHolder($evMon) === null, 'the holder gives it up and the slot is free');
+    Events::setMember($evMon['eid'], '22227e57', 'member');
+    foreach (['banned', 'none'] as $out) {
+        Events::claimMonitor($evMon, '22227e57');
+        Events::setMember($evMon['eid'], '22227e57', $out);
+        ok(Events::monitorHolder($evMon) === null, "a stand-in set to $out loses the slot at once");
+    }
+    Events::claimMonitor($evMon, '22227e57');
+    ok(Events::monitorHolder(['monitor_allowed' => false] + $evMon) === null,
+        'and an event that stops offering a monitor has none');
+    Events::releaseMonitor($evMon['eid'], '22227e57');
 }
 
 // A RESERVATION is a right of way, not a hold: the seat is the named
@@ -4165,10 +4294,6 @@ ok($qrRows === $qrWant, 'and the server draws the client encoder module for modu
 // URL is 53 bytes and the client's fixed version 3 at L holds exactly that.
 ok(Qr::capacity(3, 'L') === 53, 'version 3 at L holds 53 text bytes, which is the pass budget');
 ok(Qr::size(1) === 21 && Qr::size(6) === 41, 'a version is 17 + 4v modules square');
-ok(Qr::fit(str_repeat('x', 53), 'L') === 3, 'a 53-byte payload fits version 3 at L');
-ok(Qr::fit(str_repeat('x', 54), 'L') === 4, 'and one byte more takes the next version');
-ok(Qr::fit(str_repeat('x', 53), 'L') === 3, 'the 53-byte printed URL fits version 3 at L');
-ok(Qr::fit(str_repeat('x', 5000), 'M') === 0, 'and a payload past every version fits none');
 
 // The printed code: version 5 at M is TWO Reed-Solomon blocks, which the
 // client's single-block encoder cannot exercise at all. Read the matrix back
@@ -4189,12 +4314,11 @@ ok(strlen($qrPass) === 53, 'and a pass URL is the same 53 bytes');
 ok(Qr::matrix($qrPass, 'L', 3, 0)['version'] === 3,
     'so both codes an event ever shows are version 3');
 
-// The multi-block path is not used by the poster any more, but the encoder
-// still generalises over versions and the arithmetic has to stay right.
+// The poster never takes the multi-block path, but the encoder generalises
+// over versions and the arithmetic has to stay right.
 $qrBig = str_repeat('x', 70);
-ok(Qr::fit($qrBig, 'M') === 5, 'a 70-byte payload needs version 5 at M');
 ok(qrReadBack(Qr::matrix($qrBig, 'M', 5, 0)) === $qrBig,
-    'and its two Reed-Solomon blocks read back interleaved');
+    'two Reed-Solomon blocks read back interleaved');
 ok(qrSyndromesZero(Qr::matrix($qrBig, 'M', 5, 0)),
     'with every syndrome zero');
 

@@ -1,8 +1,8 @@
 # Events: identifiers, the budget, the two waits, what is terminal
 
 An event is a room an operator opens; a player gets in by scanning its
-QR. docs/PLAN-events.md is the design, docs/API.md the contract. This
-file is what bites somebody who changes the code without reading either.
+QR. docs/API.md is the contract. This file is what bites somebody who
+changes the code without reading it.
 
 ## The identifiers, and the byte budget that fixes their lengths
 

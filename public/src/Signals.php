@@ -110,6 +110,18 @@ final class Signals
         return self::PREFIX . 'out:' . $to . ':' . sprintf('%012d', $seq);
     }
 
+    /** The next sequence of one mailbox. */
+    private static function nextSeq(string $to): int
+    {
+        $seq = (int)apcu_inc(self::seqKey($to), 1, $ok, self::SEQ_TTL);
+        if ($seq === 1) {
+            // A sequence that starts over is a new mailbox: the ack left by
+            // the expired one would hide its first messages.
+            apcu_delete(self::ackKey($to));
+        }
+        return $seq;
+    }
+
     /** @return bool false when the recipient's mailbox is full (flood cap) */
     public static function send(string $from, string $to, string $type, string $payload): bool
     {
@@ -122,7 +134,7 @@ final class Signals
         // beat that lands late never finds its mailbox swept (Util::since).
         $ttl = Settings::int('signal_ttl') + FOK_BEAT_JITTER;
         $now = time();
-        $seq = apcu_inc(self::seqKey($to), 1, $ok, self::SEQ_TTL);
+        $seq = self::nextSeq($to);
         $stored = apcu_store(
             self::msgPrefix($to) . sprintf('%012d', $seq),
             ['f' => $from, 't' => $type, 'p' => $payload, 'c' => $now],
@@ -320,7 +332,7 @@ final class Signals
             // must not swallow the message that says the connection failed.
             // Bounded - one per connection message the player sent itself.
             $to = (string)$v['f'];
-            $seq = apcu_inc(self::seqKey($to), 1, $ok, self::SEQ_TTL);
+            $seq = self::nextSeq($to);
             apcu_store(
                 self::msgPrefix($to) . sprintf('%012d', $seq),
                 [
@@ -358,7 +370,7 @@ final class Signals
     {
         $created = time() - $ageSec;
         $ttl = Settings::int('signal_ttl') + FOK_BEAT_JITTER;
-        $seq = apcu_inc(self::seqKey($to), 1, $ok, self::SEQ_TTL);
+        $seq = self::nextSeq($to);
         // The entry keeps a live cache TTL even though its stamp is old:
         // take() filters on the stamp, which is what the contract is about.
         apcu_store(

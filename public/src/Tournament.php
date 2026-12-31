@@ -141,7 +141,7 @@ final class Tournament
                 return null;
             }
             $before = self::fingerprint($t);
-            $eid = $t['eid'] ?? null;
+            $eid = $t['eid'];
             $wasLive = is_string($eid) && $eid !== '' && TourneyStore::isLive($t);
             $out = $fn($t);
             // A pure read (a reload calling `state` on a tournament with
@@ -216,11 +216,8 @@ final class Tournament
      * no client keys on the sender - and delivery is the ordinary hello/poll
      * drain, so an offline participant simply picks its events up later.
      *
-     * Called after the COMMIT and OUTSIDE the transaction's retry, for two
-     * reasons: an event announcing a transition that then rolled back is a
-     * lie no client can undo, and a signal write that hits the busy writer
-     * must retry the signal (Signals::send does) rather than replay the
-     * transition that produced it.
+     * Called after the store and outside the lock: an event announcing a
+     * transition that was never stored is a lie no client can undo.
      */
     private static function flush(string $from, array $events, ?string $monitor = null): void
     {
@@ -284,7 +281,7 @@ final class Tournament
      */
     private static function monitorOf(array $t): ?string
     {
-        $eid = $t['eid'] ?? null;
+        $eid = $t['eid'];
         if (!is_string($eid) || $eid === '') {
             return null;
         }
@@ -363,28 +360,6 @@ final class Tournament
         return in_array(self::stateOf($t, $nid), self::DONE, true);
     }
 
-    /**
-     * The level this tournament's round 1 is played at. A tournament already
-     * in the store when this shipped has no 'lvl' of its own, and reads as 1
-     * so that it keeps the ladder it was created on rather than jumping.
-     */
-    private static function startLvl(array $t): int
-    {
-        return (int)($t['lvl'] ?? 1);
-    }
-
-    /**
-     * Every round of this tournament is played as a speed round. The server
-     * never acts on it - it is carried to the two players and to anyone
-     * deciding whether to join, exactly like the stakes flag. A tournament
-     * with no 'speed' of its own reads as false, which is the store's own
-     * shape rather than a compatibility shim.
-     */
-    private static function isSpeed(array $t): bool
-    {
-        return (bool)($t['speed'] ?? false);
-    }
-
     /** Done, or frozen - either way the cursor may move past it. */
     private static function isClosed(array $t, string $nid): bool
     {
@@ -398,9 +373,7 @@ final class Tournament
      *
      * The one-per-host guard and the join code are each a CLAIM rather than a
      * read followed by a write: apcu_add() stores only if the key is absent,
-     * so two simultaneous creates cannot both pass it. That is what the old
-     * BEGIN IMMEDIATE was buying here - handing the same join code to two
-     * lobbies is the one thing a lobby's whole identity rests on.
+     * so two simultaneous creates cannot both pass it.
      */
     public static function create(string $host, bool $stakes, bool $replace = false,
         int $lvl = 1, bool $speed = false, ?string $eid = null): array
@@ -541,7 +514,7 @@ final class Tournament
             // THE WHOLE SECRECY of an event tournament: by tid and by code
             // alike, only the event's members get in. The code is no use to
             // somebody who is not in the room.
-            $eid = $t['eid'] ?? null;
+            $eid = $t['eid'];
             if (is_string($eid) && $eid !== '' && !Events::isMember($eid, $id)) {
                 return ['ok' => false, 'error' => 'not in the event', 'http' => 403];
             }
@@ -946,7 +919,7 @@ final class Tournament
      */
     private static function walkoverBySilence(array &$t): void
     {
-        $nid = $t['data']['cursor'] ?? null;
+        $nid = $t['data']['cursor'];
         if ($nid === null || self::isClosed($t, $nid)) {
             return;
         }
@@ -990,7 +963,7 @@ final class Tournament
      */
     private static function settleDeadlock(array &$t): void
     {
-        $nid = $t['data']['cursor'] ?? null;
+        $nid = $t['data']['cursor'];
         if ($nid === null || self::isClosed($t, $nid)) {
             return;
         }
@@ -1157,10 +1130,10 @@ final class Tournament
      */
     private static function gated(array &$t, int $round): bool
     {
-        if ($round <= 1 || (int)($t['data']['cleared'] ?? 1) >= $round) {
+        if ($round <= 1 || (int)$t['data']['cleared'] >= $round) {
             return false;
         }
-        $gate = $t['data']['gate'] ?? null;
+        $gate = $t['data']['gate'];
         if ($gate !== null && (int)$gate['next'] === $round) {
             if (Util::nowMs() - (int)$gate['at'] < Settings::int('tournament_break_ttl_ms')) {
                 return true;
@@ -1203,7 +1176,7 @@ final class Tournament
                 return ['ok' => false, 'error' => 'not a participant', 'http' => 403];
             }
             // Read AFTER touch: the deadline may just have cleared it.
-            $gate = $t['data']['gate'] ?? null;
+            $gate = $t['data']['gate'];
             if ($gate === null) {
                 return ['ok' => true];
             }
@@ -1318,7 +1291,7 @@ final class Tournament
             'done' => $done,
             'next' => $next,
             'stage' => Bracket::stage($next, count($nodes)),
-            'lvl' => Bracket::level($next, Settings::int('tournament_max_level'), self::startLvl($t)),
+            'lvl' => Bracket::level($next, Settings::int('tournament_max_level'), (int)$t['lvl']),
             'hm' => Bracket::hearts($nodes === [] ? '' : (string)$nodes[0]['nid']),
             'matches' => count($nodes),
             'of' => count($advancers),
@@ -1362,7 +1335,7 @@ final class Tournament
         // what the archive is made of. Written whatever state the event
         // is in: the match began while it was live, and this is the only
         // record the evening leaves once the bracket expires.
-        $eid = $t['eid'] ?? null;
+        $eid = $t['eid'];
         $row = null;
         if (is_string($eid) && $eid !== '' && $played > 0) {
             $row = [
@@ -1560,17 +1533,17 @@ final class Tournament
             // Bracket::level), so the two players preset it exactly as they
             // preset the hearts.
             'lvl' => Bracket::level((int)$node['round'], Settings::int('tournament_max_level'),
-                self::startLvl($t)),
+                (int)$t['lvl']),
             // Per match rather than once per tournament, because this is the
             // sheet the pair presets from: a tournament that plays only some
             // of its rounds fast would then need no new field.
-            'speed' => self::isSpeed($t),
+            'speed' => (bool)$t['speed'],
             'stakes' => $t['stakes'],
             // The event this tournament belongs to, null outside one - as the
             // lobby projection has always carried it, and as the contract
             // promised of this sheet: a monitor routes the sheet by it,
             // holding no tid of its own to match against.
-            'eid' => $t['eid'] ?? null,
+            'eid' => $t['eid'],
             'players' => [$a, $b],
             'feeder' => $a,
             'primaries' => array_slice($spectators, 0, 2),
@@ -1584,8 +1557,7 @@ final class Tournament
     /** 1-based position of a node within its stage, and that stage's total. */
     private static function position(array $t, string $nid): array
     {
-        $list = self::locate($t, $nid)[0] ?? 'schedule';
-        $nodes = $t['data'][$list];
+        $nodes = self::roundNodes($t, (int)(self::node($t, $nid)['round'] ?? 1));
         foreach ($nodes as $i => $n) {
             if ($n['nid'] === $nid) {
                 return [$i + 1, count($nodes)];
@@ -1629,7 +1601,7 @@ final class Tournament
             if (!self::isMember($t, $id)) {
                 return ['ok' => false, 'error' => 'not a participant', 'http' => 403];
             }
-            if ($nid !== ($t['data']['cursor'] ?? null)) {
+            if ($nid !== $t['data']['cursor']) {
                 return ['ok' => true];          // stale escalation, harmless
             }
             if ($kind === 'orphan') {
@@ -1650,7 +1622,7 @@ final class Tournament
             self::event($t, [
                 'event' => 'roles-patch',
                 'nid' => $nid,
-                'eid' => $t['eid'] ?? null,
+                'eid' => $t['eid'],
                 'primaries' => array_slice($spectators, 0, 2),
                 'secondaries' => array_slice($spectators, 2),
             ] + (isset($roles['monitor']) ? ['monitor' => $roles['monitor']] : []));
@@ -1675,8 +1647,8 @@ final class Tournament
             'code' => $t['code'],
             'host' => $t['host'],
             'stakes' => $t['stakes'],
-            'speed' => self::isSpeed($t),
-            'eid' => $t['eid'] ?? null,
+            'speed' => (bool)$t['speed'],
+            'eid' => $t['eid'],
             'max' => Settings::int('tournament_max_players'),
             'players' => $players,
         ];
@@ -1730,6 +1702,8 @@ final class Tournament
     {
         $before = [$t['state'], $t['round'], json_encode($t['data'])];
         self::touch($t);
+        // The dry run books nothing: mutate() queues its own.
+        self::$afterUnlock = [];
         return $t['events'] !== [] || $before !== [$t['state'], $t['round'], json_encode($t['data'])];
     }
 
@@ -1773,7 +1747,6 @@ final class Tournament
         });
     }
 
-    /** The whole-tournament projection, as $id sees it. */
     /**
      * The tournament as an EVENT MONITOR sees it: the same projection every
      * participant reads, without the membership check - a monitor is
@@ -1791,6 +1764,7 @@ final class Tournament
         return $t === null ? null : self::project($t, $id);
     }
 
+    /** The whole-tournament projection, as $id sees it. */
     private static function project(array $t, string $id): array
     {
         $out = ['ok' => true] + self::lobby($t);
@@ -1801,11 +1775,11 @@ final class Tournament
         $out['standings'] = $t['data']['standings'] === [] ? [] : self::ranked($t);
         // The board is derived here rather than stored, so a read-back
         // during a break always reflects what has happened since it opened.
-        $gate = $t['data']['gate'] ?? null;
+        $gate = $t['data']['gate'];
         $out['break'] = $gate === null ? null
             : self::board($t, (int)$gate['next'], (int)$gate['at']) + ['tid' => $t['tid']];
         $out['roles'] = null;
-        $cur = $t['data']['cursor'] ?? null;
+        $cur = $t['data']['cursor'];
         if ($t['state'] === 'running' && $cur !== null && !self::isClosed($t, $cur)) {
             $roles = self::rolesOf($t, $cur);
             if ($roles !== null) {
@@ -1828,7 +1802,7 @@ final class Tournament
                 'nid' => $n['nid'],
                 'round' => (int)$n['round'],
                 'hm' => Bracket::hearts($n['nid']),
-                'lvl' => Bracket::level((int)$n['round'], $cap, self::startLvl($t)),
+                'lvl' => Bracket::level((int)$n['round'], $cap, (int)$t['lvl']),
                 'players' => [self::idOfSeat($t, $n['a']), self::idOfSeat($t, $n['b'])],
                 'state' => $r === null ? 'pending' : $r['state'],
                 'winner' => $r === null || $r['winner'] === null ? null : self::idOfSeat($t, (int)$r['winner']),
@@ -1912,7 +1886,7 @@ final class Tournament
         }
         $out = [];
         foreach ($lobbies as $l) {
-            $eid = $l['eid'] ?? null;
+            $eid = $l['eid'];
             if (is_string($eid) && $eid !== '') {
                 if (!isset($mine[$eid])) {
                     continue;
@@ -1930,8 +1904,8 @@ final class Tournament
                 'players' => (int)$l['players'],
                 'max' => $max,
                 'stakes' => (bool)$l['stakes'],
-                'speed' => (bool)($l['speed'] ?? false),
-                'eid' => $l['eid'] ?? null,
+                'speed' => (bool)$l['speed'],
+                'eid' => $l['eid'],
             ];
             if (count($out) === 10) {
                 break;
@@ -1982,16 +1956,9 @@ final class Tournament
         if ($out === []) {
             return [];
         }
-        $st = Db::get()->prepare(
-            'SELECT id, name FROM players WHERE id IN (' . self::marks($hosts) . ')'
-        );
-        $st->execute($hosts);
-        $names = [];
-        foreach ($st->fetchAll() as $r) {
-            $names[(string)$r['id']] = $r['name'];
-        }
+        $names = Presence::namesFor($hosts);
         foreach ($out as &$row) {
-            $row['host_name'] = $names[$row['host']] ?? null;
+            $row['host_name'] = ($names[$row['host']] ?? '') ?: null;
         }
         unset($row);
         usort($out, static fn(array $a, array $b): int => $b['since'] <=> $a['since']);
@@ -2016,7 +1983,7 @@ final class Tournament
             return null;
         }
         $now = time();
-        $cur = $t['data']['cursor'] ?? null;
+        $cur = $t['data']['cursor'];
         $ids = array_column($t['players'], 'id');
         $info = Presence::infoOf($ids);
         // The name and the online verdict come from infoOf, which falls back
@@ -2072,7 +2039,7 @@ final class Tournament
             'state' => (string)$t['state'],
             'round' => (int)$t['round'],
             'stakes' => (bool)$t['stakes'],
-            'speed' => self::isSpeed($t),
+            'speed' => (bool)$t['speed'],
             'since' => (int)$t['created'],
             'now' => $now,
             'cursor' => $cur,
@@ -2099,11 +2066,11 @@ final class Tournament
         $waiting = static fn(string $what, int $at, int $window): array
             => ['wait' => $what, 'wait_for_ms' => $nowMs - $at,
                 'wait_left_ms' => $at + $window - $nowMs];
-        $gate = $t['data']['gate'] ?? null;
+        $gate = $t['data']['gate'];
         if ($gate !== null) {
             return $waiting('break', (int)$gate['at'], Settings::int('tournament_break_ttl_ms'));
         }
-        $cur = $t['data']['cursor'] ?? null;
+        $cur = $t['data']['cursor'];
         $r = $cur === null || self::isClosed($t, $cur) ? null
             : ($t['data']['results'][$cur] ?? null);
         if ($r !== null) {
@@ -2208,12 +2175,6 @@ final class Tournament
             }
             return ['ok' => true];
         });
-    }
-
-    /** @param list<mixed> $values */
-    private static function marks(array $values): string
-    {
-        return implode(',', array_fill(0, count($values), '?'));
     }
 
     /**

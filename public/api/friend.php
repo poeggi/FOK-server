@@ -10,7 +10,7 @@ require_once __DIR__ . '/../src/Alerts.php';
 
 /**
  * Friendship management. An ACCEPTED friendship entitles both sides to
- * query each other's status (hello's friends_* maps) and to send game
+ * query each other's status (the friend presence delta) and to send game
  * invites.
  *
  * POST {"id": "8-hex", "action": "request|accept|remove", "peer": "8-hex"}

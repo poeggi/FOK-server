@@ -111,7 +111,7 @@ final class FriendFeed
 
     /**
      * Announces a transition of $id to everyone who is allowed to see it.
-     * Up to FOK_MAX_FRIENDS stores, on the rare request that opens a session
+     * One store per accepted friend, on the rare request that opens a session
      * or enters a duel - never on a beat.
      */
     public static function bump(string $id, ?int $atMs = null): void
@@ -245,8 +245,9 @@ final class FriendFeed
             $last = $row['at'];
         }
         // The cursor to come back with: where the answer stopped when it was
-        // cut short, and this moment when it was not.
-        return ['rows' => $rows, 'at' => $more ? $last : $now, 'more' => $more];
+        // cut short, and this moment when it was not. Never 0, which asks for
+        // the full read again: friends without an entry sort at 0.
+        return ['rows' => $rows, 'at' => $more ? max(1, $last) : $now, 'more' => $more];
     }
 
     /**

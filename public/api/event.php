@@ -13,7 +13,7 @@ require_once __DIR__ . '/../src/Alerts.php';
 /**
  * Events: a room an operator opens, entered by scanning its QR.
  *
- * One POST endpoint, ten actions, always {"id": "8-hex", "action": "...",
+ * One POST endpoint, eleven actions, always {"id": "8-hex", "action": "...",
  * "eid": "4 chars"} plus the action's fields (see docs/API.md "Events"):
  *
  *   join     {id, code}               -> {ok, ...state}   member or pending
@@ -22,11 +22,12 @@ require_once __DIR__ . '/../src/Alerts.php';
  *   members  {id, eid}                -> {ok, members: [...]}
  *   pass     {id, eid}                -> {ok, step, valid, slots: [...]}
  *   leave    {id, eid}                -> {ok}
+ *   monitor  {id, eid}                -> {ok, ...the screen}
  *   roster   {id, eid, peer, set}     -> {ok}             organizer only
- *   access   {id, eid, closed}        -> {ok}             organizer only
- *   run      {id, eid}                -> {ok}             organizer only
- *   pause    {id, eid}                -> {ok}             organizer only
- *   end      {id, eid}                -> {ok}             organizer, terminal
+ *   access   {id, eid, closed}        -> {ok, closed}     organizer only
+ *   run      {id, eid}                -> {ok, state}      organizer only
+ *   pause    {id, eid}                -> {ok, state}      organizer only
+ *   end      {id, eid}                -> {ok, state}      organizer, terminal
  *
  * THE CODE IS THE CAPABILITY, and `join` is the only action that takes one.
  * An eid on its own grants nothing: every other action answers 404 to a
@@ -275,6 +276,11 @@ switch ($action) {
         $row = Events::rowOf($eid, $id);
         if ($card === null || $row === null) {
             event_unknown();
+        }
+        // A ban is the organizer's to lift: leaving would drop the row, and
+        // the next scan would let the player back in.
+        if ($row['state'] === 'banned') {
+            Util::fail('banned', 403);
         }
         if (Events::isOrganizer($card, $id)) {
             // NOT 'not the organizer', which is the opposite of the reason:

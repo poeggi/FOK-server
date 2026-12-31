@@ -103,13 +103,13 @@ expect "a token that is not a string is a malformed request" '"error":"invalid t
 # address here is either private or the loopback the request came from, so
 # what the endpoint can be held to is that it ACCEPTS the field and refuses
 # a malformed one - the recording rules are pinned in test/unit.php.
-R=$(curl -s -X POST -H 'Content-Type: application/json' \n    -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":[\"198.51.100.4\",\"2a01:db8:5:5::9\"]}" "$BASE/api/hello.php")
+R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":[\"198.51.100.4\",\"2a01:db8:5:5::9\"]}" "$BASE/api/hello.php")
 expect "hello accepts self-reported networks" '"ok":true' "$R"
-R=$(curl -s -X POST -H 'Content-Type: application/json' \n    -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":\"198.51.100.4\"}" "$BASE/api/hello.php")
+R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":\"198.51.100.4\"}" "$BASE/api/hello.php")
 expect "hello rejects nets that are not a list" '"error":"invalid nets"' "$R"
-R=$(curl -s -X POST -H 'Content-Type: application/json' \n    -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":[1,2]}" "$BASE/api/hello.php")
+R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":[1,2]}" "$BASE/api/hello.php")
 expect "hello rejects a net that is not a string" '"error":"invalid nets"' "$R"
-R=$(curl -s -X POST -H 'Content-Type: application/json' \n    -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":[\"1\",\"2\",\"3\",\"4\",\"5\"]}" "$BASE/api/hello.php")
+R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"nets\":[\"1\",\"2\",\"3\",\"4\",\"5\"]}" "$BASE/api/hello.php")
 expect "hello rejects more networks than a device can have" '"error":"invalid nets"' "$R"
 
 # An oversized body must be refused loudly, not buffered into a worker.

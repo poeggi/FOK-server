@@ -271,6 +271,10 @@ R=$(ev "{\"id\":\"$ID1\"$(jt "$ID1"),\"action\":\"roster\",\"eid\":\"$EID3\",\"p
 expect "a pest is banned" '"ok":true' "$R"
 R=$(evjoin "$ID3" "$KEY3")
 expect "and every later scan is refused" '"error":"banned"' "$R"
+R=$(evact "$ID3" leave "$EID3")
+expect "leaving does not lift the ban" '"error":"banned"' "$R"
+R=$(evjoin "$ID3" "$KEY3")
+expect "so the next scan is still refused" '"error":"banned"' "$R"
 R=$(ev "{\"id\":\"$ID1\"$(jt "$ID1"),\"action\":\"roster\",\"eid\":\"$EID3\",\"peer\":\"$ID3\",\"set\":\"none\"}")
 expect "lifting the ban drops the row" '"ok":true' "$R"
 R=$(evjoin "$ID3" "$KEY3")

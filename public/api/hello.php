@@ -258,12 +258,9 @@ if ($since !== null) {
     $out['friends_more'] = $delta['more'];
 }
 
-// The roster itself, which is not what the status maps above it are. Those
-// can only answer for ids the request already named; this is who the
-// caller's friends ARE - pending rows, outgoing rows, and names for ids the
-// client has never seen. Serving it here is the whole point of the flag: a
-// screen that shows the roster was sending this heartbeat anyway, and its
-// second request queued behind it.
+// The roster: who the caller's friends ARE - pending rows, outgoing rows,
+// and names for ids the client has never seen. It rides here because a
+// screen that shows the roster sends this heartbeat anyway.
 if ($wantRoster) {
     $out['friends'] = Friends::rosterOf($id);
     // Who the caller blocked, beside the roster it rides with, so a

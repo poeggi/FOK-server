@@ -647,14 +647,6 @@ final class Util
             }
             return $who;
         }
-        // The fallback for anything that never named itself. Nothing should
-        // lean on it: an endpoint that takes an id and does not state it
-        // reads as an anonymous row, which is the one thing this list must
-        // not be full of.
-        $id = (string)($_GET['id'] ?? '');
-        if (preg_match('/^[0-9a-f]{8}$/', $id) === 1) {
-            $who['id'] = $id;
-        }
         return $who;
     }
 
@@ -796,6 +788,7 @@ final class Util
      */
     private static function hourly(): void
     {
+        $at = time();
         if (!self::claimHourly()) {
             return;
         }
@@ -830,11 +823,11 @@ final class Util
         // sent away comes back in a minute rather than an hour, and finds
         // the tasks that did run with nothing left to do.
         if ($done) {
-            $done = Db::tryWrite(static function (): void {
+            $done = Db::tryWrite(static function () use ($at): void {
                 Db::get()->prepare(
                     "INSERT INTO counters (bucket, metric, value) VALUES ('meta', 'player_sweep', ?)
                      ON CONFLICT (bucket, metric) DO UPDATE SET value = excluded.value"
-                )->execute([time()]);
+                )->execute([$at]);
             });
         }
         if (!$done && Caps::apcu()) {
@@ -890,7 +883,8 @@ final class Util
      * run twice in one hour - but reading it is not atomic with moving it,
      * and two workers that read the same value would both proceed. The
      * shared-memory add settles that: it succeeds for one caller. The marker
-     * is moved by a pass that finished, not by the claim (see hourly).
+     * is moved by a pass that finished, and to the moment of its claim: a
+     * later stamp would still read as current when the key expires.
      */
     private static function claimHourly(): bool
     {

@@ -9,7 +9,7 @@
 //   node test/turn-alloc.mjs 4        its A record, UDP/IPv4
 //   LIVE_BASE=https://host/staging    another deployed server
 //
-// Uses the probe's id 77777e57 and its token from ~/.fok-server-livetest.tok
+// Uses the probe's id 77777e57 and its token from ~/.secrets/fok-server-livetest.tok
 // (bound by test/turn-probe.mjs --base). Measured 2026-09-19: both
 // families allocate in 44-66 ms; the relayed address is IPv4 either way,
 // which is Cloudflare's documented behaviour.
@@ -23,7 +23,7 @@ import { join } from 'node:path';
 const fam = process.argv[2] === '4' ? 4 : 6;
 const BASE = (process.env.LIVE_BASE || 'https://fok-server.poggensee.it').replace(/\/$/, '');
 const ID = '77777e57';
-const tok = (readFileSync(join(homedir(), '.fok-server-livetest.tok'), 'utf8').split(/\r?\n/)
+const tok = (readFileSync(join(homedir(), '.secrets', 'fok-server-livetest.tok'), 'utf8').split(/\r?\n/)
     .find((l) => l.startsWith(BASE + ' ' + ID + ' ')) || '').split(' ')[2];
 if (!tok) { console.error('no token for ' + ID); process.exit(1); }
 const t = await (await fetch(BASE + '/api/turn.php', { method: 'POST', headers: { 'Content-Type': 'application/json' },

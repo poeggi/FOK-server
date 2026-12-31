@@ -428,6 +428,7 @@ else
     R=$(curl -s -b "$COOKIES" "$BASE/admin/api.php?action=log")
     expect "server log readable" '"ok":true' "$R"
     expect "admin write audited" 'FOK admin: created a database backup' "$R"
+    expect "an item verdict is audited" 'FOK admin: resolved the frozen item' "$R"
     expect "failed login noted, not alerted" 'FOK admin: failed login attempt' "$R"
     expect "every alert is a log line too" 'FOK alert ' "$R"
     # The three levels the server states outright (see Alerts / Logs::level):
@@ -569,7 +570,7 @@ else
     # two override rows and its anti-probe guard stays off between runs.
     setting friend_rate_interval 1
     setting friend_rate_burst 10
-    # The HTTP relay is not deployed (deprecated/relay/), and the dashboard
+    # The HTTP relay is not deployed, and the dashboard
     # says nothing about it: no setting, no gauge.
     R=$(curl -s -b "$COOKIES" "$BASE/admin/api.php?action=settings")
     refute "no relay setting is offered" '"key":"relay_' "$R"

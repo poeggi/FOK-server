@@ -43,7 +43,7 @@ for ($i = 0; $i < $duels; $i++) {
     $st->execute([sprintf('%08x', $i * 2), sprintf('%08x', $i * 2 + 1), $now, $now]);
 }
 for ($i = 0; $i < 200; $i++) {
-    // The mailbox is shared memory now, so it is filled through its own
+    // The mailbox is shared memory, so it is filled through its own
     // interface rather than by inserting rows (see Signals).
     Signals::send(sprintf('%08x', $i), 'ffffff01', 'ice', 'c');
 }
@@ -75,7 +75,7 @@ bench('ConnTrack::listPresence() [admin]', 20, static fn() => ConnTrack::listPre
 bench('Scores::top()       [landing]', 20, static fn() => Scores::top());
 
 Db::close();
-foreach (glob($tmp . '/*') ?: [] as $f) {
+foreach (glob($tmp . '/{,.}*', GLOB_BRACE) ?: [] as $f) {
     if (is_file($f)) {
         unlink($f);
     }

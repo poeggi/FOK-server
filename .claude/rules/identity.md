@@ -1,7 +1,7 @@
 # Identity token: the states, the gate, and the pair throttle
 
 docs/API.md "Identity token" is the contract; src/Ident.php is the whole
-implementation. docs/PLAN-identity.md is the design it came from.
+implementation.
 
 ## The states of an id
 
@@ -48,8 +48,8 @@ reset call Presence::setTok, so a live entry never lags the row.
 ## The vault, and the token off the request line
 
 Vault.php stores and hands back; it judges nothing. vault.token_hash is
-dead (written as ''), left in place until the host's SQLite is known to
-drop columns (>= 3.35). Db::adoptVault stays: the schema 49 step calls it.
+dead: nothing writes or reads it. Db::adoptVault stays: the schema 49
+step calls it.
 
 Every request that names an id is a POST with `tok` in the body. A GET
 query is the request line, and the host's Apache access log records it
@@ -77,6 +77,6 @@ delete_player removes loses its binding: `unset "TOK[$id]"` beside it.
 The remote run hands TOK[] through the env files. 10_ident.sh counts its
 wrong tokens exactly: the eleventh from its pair is the 429 it asserts.
 test/live-protocol.sh keeps the 7e57 cast's tokens per base in
-~/.fok-server-livetest.tok, adopting whatever a hello answers. An id
+~/.secrets/fok-server-livetest.tok, adopting whatever a hello answers. An id
 somebody else bound is a 401 there, and a finding for the operator
 (token_reset).

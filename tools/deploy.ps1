@@ -1,7 +1,7 @@
 # Deploys public/ to the fok-server webroot via FTPS.
 #
 # Credentials are read from a JSON file OUTSIDE the repo (never commit them):
-#   ~/.fok-server-deploy.json  ->  { "host": "...", "user": "...", "pass": "..." }
+#   ~/.secrets/fok-server-deploy.json  ->  { "host": "...", "user": "...", "pass": "..." }
 #
 # Usage:
 #   .\deploy.ps1 -Staging     upload everything to the staging subdirectory
@@ -19,7 +19,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$credFile = Join-Path $HOME '.fok-server-deploy.json'
+$credFile = Join-Path $HOME '.secrets/fok-server-deploy.json'
 if (-not (Test-Path $credFile)) {
     Write-Error "Missing $credFile - create it with { host, user, pass }"
 }

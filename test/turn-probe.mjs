@@ -1,6 +1,6 @@
 // A minimal connect test through Cloudflare's TURN relay, without the game
 // client. Boots the server on php -S against a throwaway data dir holding
-// a COPY of ~/.fok-server-turn.json (deleted again at the end), drives
+// a COPY of ~/.secrets/fok-server-turn.json (deleted again at the end), drives
 // headless Edge to test/turn-probe.html on the same origin, and prints
 // what the page found: whether a credential was minted, whether a
 // DataChannel forced onto the relay opened and echoed, and which pair ICE
@@ -26,7 +26,7 @@
 //
 // Needs php, node 22+ and Microsoft Edge on this box. Exit 0 when the
 // relayed echo came back, 1 otherwise.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, copyFileSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
@@ -49,13 +49,13 @@ if (!edgePath) { console.error('Microsoft Edge not found'); process.exit(1); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const data = mkdtempSync(join(tmpdir(), 'fok-turn-probe-'));
-const keyFile = join(homedir(), '.fok-server-turn.json');
+const keyFile = join(homedir(), '.secrets', 'fok-server-turn.json');
 // Against a deployed server the probe id is bound once and its token kept
 // where test/live-protocol.sh keeps its cast's: one "<base> <id> <tok>"
 // line per pair, outside the repo. Local runs bind on a throwaway
 // database and keep nothing.
 const ID = '77777e57';
-const tokFile = process.env.FOK_LIVETEST_TOK || join(homedir(), '.fok-server-livetest.tok');
+const tokFile = process.env.FOK_LIVETEST_TOK || join(homedir(), '.secrets', 'fok-server-livetest.tok');
 const tokLines = () => existsSync(tokFile) ? readFileSync(tokFile, 'utf8').split(/\r?\n/).filter((l) => l !== '') : [];
 const heldTok = remote ? (tokLines().find((l) => l.startsWith(remote + ' ' + ID + ' ')) || '').split(' ')[2] || '' : '';
 const adopt = (tok) => {
@@ -135,7 +135,8 @@ try {
 } catch (e) {
     console.log('error: ' + (e && e.message || e));
 } finally {
-    edge.kill();
+    // The whole tree: a plain kill leaves Edge's children running.
+    spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });
     php.kill();
     await sleep(500);
     rmSync(data, { recursive: true, force: true });

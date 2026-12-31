@@ -13,12 +13,11 @@ require_once __DIR__ . '/Caps.php';
  * finished one is never looked at again. It is also small - a whole played-out
  * eight-player run, bracket and every result included, is about 6.6 KB - and
  * short-lived. A durable, transactional, single-writer B-tree is the wrong
- * medium for that, and it was costing roughly 76 write-lock acquisitions per
- * tournament on a database every duel and heartbeat in the server shares.
+ * medium for that: every duel and heartbeat in the server shares its lock.
  *
- * So the whole thing lives in one APCu entry per tournament, holding exactly
- * what the old load() returned: row, players and the data blob together. The
- * lifetime totals worth keeping outlive it in the database (see Stats).
+ * So the whole thing lives in one APCu entry per tournament, row, players and
+ * the data blob together. The lifetime totals worth keeping outlive it in
+ * the database (see Stats).
  *
  * There is NO database fallback. APCu is a hard requirement for tournament
  * mode; a host without it refuses to create one rather than carrying a second
@@ -110,12 +109,6 @@ final class TourneyStore
         return Settings::int('tournament_done_ttl');
     }
 
-    /** A host's claim is held for as long as the tournament holding it. */
-    private static function hostTtl(): int
-    {
-        return Settings::int('tournament_run_ttl');
-    }
-
     public static function get(string $tid): ?array
     {
         $t = apcu_fetch(self::T . $tid);
@@ -125,8 +118,7 @@ final class TourneyStore
     /**
      * Writes the tournament back and brings its indexes with it. A code is
      * freed the moment a tournament stops being open, and the host's claim
-     * the moment it stops being live, so both recycle exactly as they did
-     * when a SELECT over the table decided it.
+     * the moment it stops being live, so both recycle.
      */
     public static function put(array $t): void
     {
@@ -138,7 +130,7 @@ final class TourneyStore
         // expiring on a clock of its own, so a long evening cannot free it
         // under a host who is still running one.
         if ($state === 'open' || $state === 'running') {
-            apcu_store(self::HOST . $t['host'], $tid, self::hostTtl());
+            apcu_store(self::HOST . $t['host'], $tid, self::ttl($t));
         } else {
             apcu_delete(self::HOST . $t['host']);
         }
@@ -149,7 +141,7 @@ final class TourneyStore
         // a running tournament of somebody else's.
         foreach ($t['players'] as $p) {
             $pid = (string)$p['id'];
-            if ($state === 'running' && !($p['forfeited'] ?? false)) {
+            if ($state === 'running' && !$p['forfeited']) {
                 apcu_store(self::IN . $pid, $tid, self::ttl($t));
             } elseif ($state !== 'open') {
                 self::forgetRunning($pid, $tid);
@@ -163,7 +155,7 @@ final class TourneyStore
             apcu_store(self::LIVE . $tid, [
                 'tid' => $tid,
                 'ids' => array_column($t['players'], 'id'),
-                'eid' => $t['eid'] ?? null,
+                'eid' => $t['eid'],
             ], self::ttl($t));
         } else {
             apcu_delete(self::LIVE . $tid);
@@ -172,7 +164,7 @@ final class TourneyStore
         // lookup instead of a scan. Written and cleared beside the live
         // card above, and cleared ONLY by the tournament that holds it -
         // an ending one must not take a successor's index with it.
-        $eid = $t['eid'] ?? null;
+        $eid = $t['eid'];
         if (is_string($eid) && $eid !== '') {
             if ($live) {
                 apcu_store(self::EID . $eid, $tid, self::ttl($t));
@@ -187,8 +179,8 @@ final class TourneyStore
                 'code' => (string)$t['code'],
                 'host' => (string)$t['host'],
                 'stakes' => (bool)$t['stakes'],
-                'speed' => (bool)($t['speed'] ?? false),
-                'eid' => $t['eid'] ?? null,
+                'speed' => (bool)$t['speed'],
+                'eid' => $t['eid'],
                 'players' => count($t['players']),
                 'updated' => time(),
             ], self::ttl($t));
@@ -241,22 +233,12 @@ final class TourneyStore
 
     /**
      * Claims the caller as a host, atomically. False means they already have
-     * a live tournament. Held for the running TTL and refreshed with it,
-     * so a host is never locked out by a lobby that quietly expired.
+     * a live tournament. The claim only spans the gap to put(), which holds
+     * it from there for as long as the tournament itself is stored.
      */
     public static function claimHost(string $host, string $tid): bool
     {
-        if (apcu_add(self::HOST . $host, $tid, self::hostTtl())) {
-            return true;
-        }
-        // A claim whose tournament is gone is stale, not busy: the tournament
-        // expired without a transition to clear it. Take it over.
-        $held = apcu_fetch(self::HOST . $host);
-        if (!is_string($held) || self::get($held) !== null) {
-            return false;
-        }
-        apcu_store(self::HOST . $host, $tid, self::hostTtl());
-        return true;
+        return apcu_add(self::HOST . $host, $tid, self::LOCK_TTL);
     }
 
     /** The live tournament $host is holding the one-per-host claim with. */
@@ -290,9 +272,8 @@ final class TourneyStore
     /**
      * WHEN this host last created, which is a fact and not a policy: the
      * cooldown is applied at READ time (see createWait), so the stamp is
-     * written whatever the setting happens to be. Writing it only while the
-     * cooldown was non-zero meant a create made at zero left no trace, and
-     * raising the setting afterwards had nothing to measure from.
+     * written whatever the setting happens to be: a cooldown raised later
+     * needs something to measure from.
      *
      * It ages out on its own rather than being swept, with a floor under
      * the TTL so a zero cooldown cannot mean an entry that never expires.

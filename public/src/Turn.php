@@ -62,7 +62,6 @@ final class Turn
     // the deferred tail or under the operator's hand, so it may wait a
     // few times that, and then the relay is not answering.
     private const REVOKE_TIMEOUT_MS = 2000;
-    private const HTTP_TIMEOUT_MS = 6000;
     // How long one enforcement may spend revoking, in seconds. The tail
     // of a player's request holds a worker for it, so it is short; the
     // operator's click has the admin request to itself. What the budget
@@ -254,7 +253,6 @@ final class Turn
         return match ($why) {
             'off' => 'switched off',
             'cap' => "$n of " . Settings::int('turn_max_per_30d') . ' in the last 30 days',
-            default => $why,
         };
     }
 
@@ -339,7 +337,7 @@ final class Turn
     /** Ids holding credentials, id => entry. Empty without shared memory. */
     private static function live(): array
     {
-        if (!Caps::apcu() || !class_exists('APCUIterator')) {
+        if (!Caps::apcu()) {
             return [];
         }
         $out = [];
@@ -475,7 +473,7 @@ final class Turn
      * @return array{0:int, 1:string}
      */
     private static function call(string $method, string $url, array $headers, ?string $body,
-                                 int $timeoutMs = self::HTTP_TIMEOUT_MS): array
+                                 int $timeoutMs): array
     {
         if (self::$http !== null) {
             return (self::$http)($method, $url, $headers, $body);

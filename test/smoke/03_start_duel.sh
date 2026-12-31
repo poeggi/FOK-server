@@ -20,7 +20,7 @@ hello_friends() { # id (the peer is whoever the delta names)
     curl -s -X POST -H 'Content-Type: application/json' \
         -d "{\"id\":\"$1\"$(jt "$1"),\"friends_since\":0}" "$BASE/api/hello.php"
 }
-R=$(hello_friends "$ID1" "$ID2")
+R=$(hello_friends "$ID1")
 expect "the start announced the duel, with no heartbeat involved" \
     "$(strict "\"$ID2\":{\"online\":true,\"playing\":true")" "$R"
 expect "and both peers announced their own side" "$(strict '"playing":2')" "$R"
@@ -31,7 +31,7 @@ curl -s -X POST -H 'Content-Type: application/json' \
     -d "{\"id\":\"$ID2\"$(jt "$ID2"),\"duel_end\":\"$ID1\"}" "$BASE/api/hello.php" > /dev/null
 R=$(start_req_private "$ID2" "$ID1" 0 first "$(now_ms)")
 expect "a private start still issues the start" '"start_pts":' "$R"
-R=$(hello_friends "$ID1" "$ID2")
+R=$(hello_friends "$ID1")
 expect "a duel made private on the start is never attributed" \
     "$(strict "\"$ID2\":{\"online\":true,\"playing\":false")" "$R"
 expect "while still being counted" "$(strict '"playing":2')" "$R"
@@ -40,7 +40,7 @@ expect "while still being counted" "$(strict '"playing":2')" "$R"
 # holds the duel up and omits it makes the duel public again.
 curl -s -X POST -H 'Content-Type: application/json' \
     -d "{\"id\":\"$ID2\"$(jt "$ID2"),\"duel_with\":\"$ID1\"}" "$BASE/api/hello.php" > /dev/null
-R=$(hello_friends "$ID1" "$ID2")
+R=$(hello_friends "$ID1")
 expect "and a beat without the flag makes it public again" \
     "$(strict "\"$ID2\":{\"online\":true,\"playing\":true")" "$R"
 

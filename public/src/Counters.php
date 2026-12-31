@@ -273,7 +273,7 @@ final class Counters
      * drawn (see the Live tab's graphs).
      *
      * Called on the hourly maintenance cadence, off the same gate as the
-     * player sweep (see Util::watch): one statement an hour. Reading the
+     * player sweep (see Util::hourly): one statement an hour. Reading the
      * levels and writing them are two calls on purpose: the row count walks
      * every table, and the hourly tail takes the single writer only for the
      * write (see Util::hourly).
@@ -296,12 +296,6 @@ final class Counters
     /** Writes the levels gaugeLevels() read. @param array<string,int> $levels */
     public static function sampleGauges(array $levels): void
     {
-        self::gauge($levels);
-    }
-
-    /** @param array<string,int> $levels metric name (without the g:) => reading */
-    private static function gauge(array $levels): void
-    {
         $hour = gmdate('YmdH');
         $rows = [];
         $args = [];
@@ -309,10 +303,10 @@ final class Counters
             $rows[] = '(?, ?, ?)';
             array_push($args, $hour, "g:$name", $value);
         }
-        Load::untracked(static fn() => Db::retry(static fn() => Db::get()->prepare(
+        Load::untracked(static fn() => Db::get()->prepare(
             'INSERT INTO counters (bucket, metric, value) VALUES ' . implode(', ', $rows) .
             ' ON CONFLICT (bucket, metric) DO UPDATE SET value = excluded.value'
-        )->execute($args)));
+        )->execute($args));
     }
 
     /**
@@ -380,7 +374,7 @@ final class Counters
      * be derived from the other - an hour is not a minute times sixty. One
      * statement, so the single writer is taken once for the whole minute
      * however many requests it held; the minute rows are dropped again after
-     * two hours (see Util::watch).
+     * two hours (see Util::hourly).
      */
     private static function flushMinute(string $minute): void
     {

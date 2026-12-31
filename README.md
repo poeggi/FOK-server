@@ -175,15 +175,16 @@ a player id carries the identity token that proves it.
                       the tournament announce, the announced end of a duel,
                       and the api string and debug instruction on every
                       body it sends
-        friend.php    friendship handshake: request/accept/remove/list
+        friend.php    friendships: request/accept/remove/list, and
+                      block/unblock/report
         tournament.php
                       tournament mode: one POST with an action switch
                       (create/join/leave/start/state/result/...); the server
                       orchestrates and settles, and carries no match traffic
         event.php     events: a room an operator opens, entered by scanning
                       its QR - one POST with an action switch
-                      (join/state/members/pass/leave/roster/access/run/
-                      pause/end). The server is the whole roster; its
+                      (join/state/members/pass/leave/monitor/roster/
+                      access/run/pause/end). The server is the whole roster; its
                       tournaments are ordinary ones only its members see
         match.php     quick-match queue (pair with anyone waiting)
         start.php     server-issued absolute start PTS per pair, where play
@@ -231,11 +232,11 @@ a player id carries the identity token that proves it.
     tools/deploy.ps1  manual FTPS upload (emergency fallback)
     tools/put-turn.ps1
                       uploads the Cloudflare TURN key file from
-                      ~/.fok-server-turn.json into the data dir over FTPS
+                      ~/.secrets/fok-server-turn.json into the data dir over FTPS
                       (-Staging for the staging data dir)
 
 CI (.github/workflows/ci.yml) runs test/checks.sh on every push and PR,
-on the newest PHP 8.5. Run the same checks before every commit via the
+on the newest PHP 8.5 and 8.6. Run the same checks before every commit via the
 hook (once per clone):
 
     git config core.hooksPath .githooks
@@ -290,7 +291,7 @@ pushes never interleave uploads.
 Manual fallback (emergencies only, same staging-first rule):
 tools/deploy.ps1 -Staging, then tools/deploy.ps1; -Only api uploads one
 subtree. It deletes the CI deploy's manifest first, so the next CI deploy
-uploads the whole tree. Credentials: ~/.fok-server-deploy.json locally,
+uploads the whole tree. Credentials: ~/.secrets/fok-server-deploy.json locally,
 FTP_*/FOK_ADMIN_* secrets in GitHub Actions; no script puts the password
 on a command line.
 
@@ -466,11 +467,11 @@ host-level. If this outgrows shared hosting, fix workers first.
   naming what was done, to what, and from which IP - and only once it has
   actually succeeded. The two that replace live state wholesale (settings
   import, database restore) raise an alert on top.
-- Deploy credentials live in ~/.fok-server-deploy.json locally, outside the
+- Deploy credentials live in ~/.secrets/fok-server-deploy.json locally, outside the
   repo.
 - The Cloudflare TURN key lives in fok-server-data/turn.json on the server
   (fok-server-data-staging/turn.json for staging), uploaded by hand from
-  ~/.fok-server-turn.json with tools/put-turn.ps1 - never in the repo, the
+  ~/.secrets/fok-server-turn.json with tools/put-turn.ps1 - never in the repo, the
   deploy never carries it. Two members: key_id and key_token, the TURN
   app's Token ID and API token from the Cloudflare dashboard (Realtime >
   TURN). Absent file = no TURN offered. The key is in no answer, no log

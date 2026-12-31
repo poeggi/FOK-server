@@ -107,7 +107,9 @@ prefix never changes; a namespacing fix only moves staging keys.
   levels before Db::tryWrite and writes inside it.
 - The schema ladder is the only migration mechanism: append
   `if ($v < N)` at the end of Db::migrate, never edit a step, bump the
-  constant, drop a removed table from Db::COUNTED. Db::schemaV1() is the
+  constant, drop a removed table from Db::COUNTED. A database at schema 31
+  or later migrates inside one BEGIN IMMEDIATE, user_version included; a
+  fresh file runs the ladder bare (step 31 is a VACUUM). Db::schemaV1() is the
   historical base schema and stays untouched (it creates mm_queue,
   correctly).
 - Persistent PDO stays off.
@@ -115,8 +117,9 @@ prefix never changes; a namespacing fix only moves staging keys.
   through SQLite's backup API, never a file swap: admin/api.php holds a
   Db::get() across the request. An upload must pass quick_check, have a
   players table and carry a schema this release can run. Afterwards the
-  per-environment APCu stores and the request's deferred tail go; the
-  bare-prefix stores stay.
+  per-environment APCu stores that mirror rows (presence, connections,
+  queue, counters, friend feed, event and block caches) and the request's
+  deferred tail go; tournaments and the bare-prefix stores stay.
 
 ## Two PHP traps
 

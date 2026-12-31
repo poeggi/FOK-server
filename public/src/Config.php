@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // Implementation version: bumps with every release.
-const FOK_SERVER_VERSION = '2.0.4';
+const FOK_SERVER_VERSION = '2.0.5';
 // The oldest PHP this release runs on, raised by hand. Below it nothing
 // runs (see the refusal under the log pin).
 const FOK_PHP_MIN = '8.5.13';
@@ -30,8 +30,8 @@ define('FOK_ENV', basename(FOK_DOCROOT) === 'staging' ? 'staging' : 'live');
 // from the database (settings, capabilities) must therefore be namespaced by
 // environment, or the staging smoke lowering a setting would lower it for
 // live clients too. Keys that hold no database-derived state (the mailbox,
-// the hold slots) predate this and are left on the bare prefix: two
-// environments sharing them would only ever confuse their own test clients.
+// the hold slots) are on the bare prefix: two environments sharing them
+// only ever confuse their own test clients.
 define('FOK_APCU_NS', FOK_ENV === 'staging' ? 'fok:stg:' : 'fok:');
 
 // Data lives INSIDE the live docroot, in a directory of its own that a
@@ -209,7 +209,6 @@ const FOK_MAX_NAME_LEN = 15;
 // of the seeker's own entry, so a queue nobody is polling empties itself
 // (see Matchmaking).
 const FOK_MATCH_WINDOW = 10;
-const FOK_MAX_FRIENDS = 64;
 
 // How many self-reported addresses one hello may carry (see hello.php
 // "nets"). A device has one public address per family, so two is the honest
@@ -223,23 +222,6 @@ const FOK_MAX_NETS = 4;
 // verbatim for display; an absent or unrecognized value becomes NULL
 // (unknown), so a score is never lost to a platform the server does not list.
 const FOK_SCORE_PLATFORMS = ['pc', 'mobile', 'tv', 'console'];
-
-// Per-player self-reported gameplay stats (see PStats, api/stats.php): one row
-// of cumulative counters per id, so a client can save its progress and restore
-// it on another device. They are CLIENT-ASSERTED (no server authority), so
-// stored MONOTONICALLY - a submitted value never lowers the stored one, so a
-// stale or replaying device cannot roll the totals back - and hard-capped. A
-// count field is bounded by FOK_PSTATS_COUNT_MAX, the furthest-level marker by
-// the score level range (99), total playtime by FOK_PSTATS_SECONDS_MAX; an
-// over-cap value is clamped, not rejected, so a client never gets stuck.
-const FOK_PSTATS_COUNT_MAX = 1000000000;
-const FOK_PSTATS_SECONDS_MAX = 4000000000;
-// A given id's stats row is rewritten at most this often, to keep a chatty or
-// abusive client off the single SQLite writer - submit at end of a run or
-// session, never per frame. A submission inside the window is accepted and
-// reflected back but persists on the next one (the client holds the running
-// totals and resends), so at most one write per id per window reaches disk.
-const FOK_PSTATS_WRITE_THROTTLE = 10;
 
 // Where the game itself lives. The event QRs point at it: a phone's
 // camera opens the game, which IS the event page, so there is no landing

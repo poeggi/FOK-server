@@ -25,8 +25,8 @@ require_once __DIR__ . '/Presence.php';
  *
  * The epoch is game state, not a server invention: deterministic lockstep
  * means both peers count the halts identically, so they arrive at the
- * same number without anyone being authoritative. Peers that disagree get
- * a stale-epoch rejection rather than a quiet desync.
+ * same number without anyone being authoritative. Peers that disagree are
+ * each issued a start of their own.
  */
 final class Starts
 {
@@ -58,9 +58,9 @@ final class Starts
     /**
      * Ends the pair's epoch line. The epoch counts halts WITHIN one
      * connection, so it has to reset when the connection does - otherwise
-     * the pair's next duel would open at epoch 0 and be refused as stale
-     * forever. Pair-scoped like everything bye touches: bye is not
-     * friendship-gated, so a stranger must not reach a duel it is not in.
+     * the pair's next duel, inside PAIR_WINDOW_MS, would be answered with the
+     * finished match's moment. Pair-scoped, so a stranger does not reach a
+     * duel it is not in.
      */
     public static function forget(string $id, string $peer): void
     {

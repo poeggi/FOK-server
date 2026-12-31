@@ -65,9 +65,7 @@ final class AdminData
             'q_worst' => self::worstNamed(Counters::worstList('q_us')),
             // ...and the slowest database accesses, read the same way.
             'db_worst' => self::worstNamed(Counters::worstList('db_us')),
-            'php' => PHP_VERSION,
             'server_version' => FOK_SERVER_VERSION,
-            'env' => FOK_ENV,
             'now' => time(),
         ];
     }
@@ -141,7 +139,7 @@ final class AdminData
      *
      * Minute buckets only, and twelve digits is what tells them from the ten
      * of an hour (see hours()). They are kept for two hours before they are
-     * pruned (see Util::watch), so a full hour of them is always there.
+     * pruned (see Util::hourly), so a full hour of them is always there.
      *
      * The sampled LEVELS are not in here at all: they are written once an
      * hour under the hour bucket (see Counters::sampleGauges), so a gauge
@@ -284,8 +282,8 @@ final class AdminData
      * each other: the queue wait a request served out before it started
      * (Load::queueUs), the time spent taking the single writer, and the time
      * spent running statements (Load::noteTime). The mean is worked out at
-     * the end and the pair does not travel to the browser. An "x:" beside a
-     * pair is the worst single case of the bucket, which a mean hides.
+     * the end. An "x:" beside a pair is the worst single case of the bucket,
+     * which a mean hides.
      */
     private const DIRECT = [
         'n:msg_out' => 'out',
@@ -344,7 +342,6 @@ final class AdminData
         }
         $out['q_mean_us'] = self::mean($out['q_us'], $out['q_n']);
         $out['dbw_mean_us'] = self::mean($out['dbw_us'], $out['dbw_n']);
-        $out['dbt_mean_us'] = self::mean($out['dbt_us'], $out['dbt_n']);
         return $out;
     }
 
@@ -368,7 +365,7 @@ final class AdminData
     /**
      * Per-endpoint totals over every hour bucket the table still holds - the
      * "Total" window of the per-script view. Honest horizon rather than a
-     * lifetime: thirty days, because that is when Util::watch drops an hour
+     * lifetime: thirty days, because that is when Util::hourly drops an hour
      * bucket, and the view says so rather than implying all time.
      *
      * Summed in SQLite rather than in the browser: the alternative is
@@ -522,7 +519,7 @@ final class AdminData
         return [
             'id' => $player,
             'name' => $row['name'],
-            'ok' => (int)$row['claims_ok'],
+            'tagged' => (int)$row['claims_ok'],
             'untagged' => (int)$row['claims_untagged'],
             'disputed' => (int)$row['claims_disputed'],
             'reviewed' => (int)$row['claims_disputed_seen'],
@@ -607,7 +604,7 @@ final class AdminData
     {
         $db = Db::get();
         $st = $db->prepare('SELECT id, name, ip, first_seen, last_seen, hello_count,
-            latency, debug, debug_active, accept_until, friend_ban_until, client, platform
+            latency, debug, debug_active, friend_ban_until, client, platform
             FROM players WHERE id = ?');
         $st->execute([$id]);
         $p = $st->fetch();
@@ -640,9 +637,6 @@ final class AdminData
         $items = array_map(static fn(array $i): string => (string)$i['item_id'], Items::owned($id));
         return [
             'now' => $now,
-            // The window as it is checked, grace second included, so the
-            // card and the server agree on who is online.
-            'online_window' => FOK_ONLINE_WINDOW + FOK_BEAT_JITTER,
             'names' => (object)self::namesFor([
                 (string)($duel['peer'] ?? ''), (string)($queue['matched_with'] ?? ''),
             ]),
@@ -660,7 +654,6 @@ final class AdminData
                 'online' => $e !== null && (int)$e['seen'] >= Util::since(FOK_ONLINE_WINDOW, $now),
                 'debug' => (int)$p['debug'] === 1,
                 'debug_active' => $e !== null ? (bool)$e['dbg'] : (int)$p['debug_active'] === 1,
-                'accept_until' => (int)($e['accept'] ?? $p['accept_until']),
                 'friend_ban_until' => (int)$p['friend_ban_until'],
                 'duel' => $duel,
                 'matchmaking' => $queue,

@@ -66,6 +66,8 @@ remote smoke -> live -> verify version.
   or a mid-window fetch caches stale content under the new immutable
   ?v= URL for a year. src/ first, or new endpoints run against the old
   schema.
+- The manifest is removed before the first rename and written last: a swap
+  that fails partway leaves none, and the next deploy uploads everything.
 - api/version.txt is a static file both deploy paths write
   (tools/make-version.sh) before the tree is hashed. It is renamed in
   the api/ tier after src/ and assets/, so live answering the new number

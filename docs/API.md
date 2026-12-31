@@ -478,8 +478,8 @@ pairing BEGINS: an `invite` or an `offer` for the pair
 drops whatever line was standing, so their next match opens at `epoch: 0`
 again. It is deliberately not keyed on `bye`: once the DataChannel is
 open a bye travels over it and never reaches the server, so a rematch
-would meet the finished line and be refused. Clients need do nothing for
-this beyond the normal handshake.
+right after it would be answered with the finished match's start. Clients
+need do nothing for this beyond the normal handshake.
 
 #### The sync gate
 
@@ -1087,8 +1087,8 @@ named beside it does, on the request the client is already making:
     "aa": 1        arm auto-accept for ~120 s, as hello's `auto_accept`
                    does. A poll can only ARM it; only a hello clears it
                    early, and it expires on its own either way.
-    "fl": 1        answer `friends`, the whole roster, as hello's
-                   `friends_list` does.
+    "fl": 1        answer `friends`, the whole roster, and `blocked`
+                   beside it, as hello's `friends_list` does.
     "tl": 1        answer `tourneys`, the local tournament announce, as
                    hello's `tourneys` does.
     "ev": 1        answer `events`, the caller's own events, as hello's
@@ -1102,10 +1102,10 @@ named beside it does, on the request the client is already making:
                    that did not mention it is not a client saying no, so
                    absence changes nothing.
 
-`fl` and `tl` ANSWER AT ONCE - a screen that just opened is not waiting
-for a signal that is not coming - so a poll carrying either is a 200 with
-`wait` effectively ignored. Either of them, and `fs`, also brings the
-presence counters and `pace`: `pace.hold` is how the server withdraws
+`fl`, `tl` and `ev` ANSWER AT ONCE - a screen that just opened is not
+waiting for a signal that is not coming - so a poll carrying any of them
+is a 200 with `wait` effectively ignored. `fl`, `tl` and `fs` also bring
+the presence counters and `pace`: `pace.hold` is how the server withdraws
 holding, and a client that has stopped beating has to be able to hear
 that.
 
@@ -1322,13 +1322,14 @@ pairing is confirmed - a plain 'accept' of an invite, or a fresh quick
 match - and BEFORE the WebRTC offer/answer, the server drops one into
 BOTH mailboxes. It carries the peer's server-observed IP and address
 family (the address that peer reaches the server from) plus the
-recipient's own, so a client can compare the two. When both sides share
-a family (two IPv6, or two IPv4) a direct path is likely, so the client
-SHOULD try the direct ICE path first and fall back to TURN only if that
-fails. It is a hint, not a guarantee: the server sees the request source
-address, not the eventual UDP port, and cannot know whether two
-addresses can actually reach each other; family 0 means the address was
-unknown. A client that ignores the type is unaffected.
+recipient's own, so a client can compare the two. An accept that answers
+no invite the server holds is forwarded and carries no hint. When both
+sides share a family (two IPv6, or two IPv4) a direct path is likely, so
+the client SHOULD try the direct ICE path first and fall back to TURN
+only if that fails. It is a hint, not a guarantee: the server sees the
+request source address, not the eventual UDP port, and cannot know
+whether two addresses can actually reach each other; family 0 means the
+address was unknown. A client that ignores the type is unaffected.
 
 ### Batching ICE candidates (`ices`)
 
@@ -1824,20 +1825,6 @@ timeout therefore never double-mints - the guard is a server-side flag on
 the player, not a client promise. Invalid and duplicate `item_id`s are
 dropped silently and at most 128 instances are seeded.
 
-Where the server already holds the player's config backup (see Stats
-backup / restore), it PREFERS the item ids in that backup over the list in
-the request - it is the stronger source, having been written earlier under
-a secret token. It looks only at the top level of the backup JSON, for
-either of two optional shapes:
-
-    {"items":  ["crown", "hat"]}         an array of catalog ids, OR
-    {"owned":  {"crown": 1, "hat": 1}}   an object whose truthy keys are ids
-
-Neither shape present, an unparseable payload, or no stored backup falls
-back to the submitted `items` list. Send the real owned list either way;
-the amnesty is one-shot and the fallback is what covers a client that
-never backed up.
-
 ### claim - report a transfer
 
 An item changes hands DURING a duel (a wager, a steal). The server does
@@ -1935,7 +1922,7 @@ Failures are `{"ok":false,"error":"..."}` with a 4xx status:
 | 409 | `lost race, re-read` | another claim moved the item first. Re-`list` and retry |
 | 409 | `counterfeit` | the claim names a non-owner as `from`: a stale wardrobe, typically a restored backup or an item lost in a duel the client has not synced since. Nothing moves, the instance stays where the registry has it and is never frozen, and the client drops it at its next `list`. Logged, not alerted |
 | 409 | `no such item` | a uid the server never minted. Alerts the operator |
-| 409 | `tag invalid` | a well-formed `peer_tag` that does NOT verify: provable tampering. The instance is FROZEN and the operator alerted |
+| 409 | `tag invalid` | a well-formed `peer_tag` that does NOT verify: provable tampering. The operator is alerted, and the instance is FROZEN when one of the two players owns it |
 | 409 | `contradiction` | another claim for the same (mid, uid, tick) asserts a DIFFERENT direction. Impossible honestly - one moment has one outcome - so the instance is FROZEN and the operator alerted |
 | 409 | `item frozen` | the instance was frozen by an earlier dispute and can no longer transfer at all |
 
@@ -2651,16 +2638,18 @@ peer-to-peer and never reach the server (see Spectating).
 
 ### Errors
 
-    400  invalid id / action / tid / outcome / score / mid, and
-         invalid tid/code when a join names neither
+    400  invalid id / action / tid / nid / eid / outcome / score / mid,
+         and invalid tid/code when a join names neither
     401  bad token (see Identity token)
     403  host only (start, continue); not a participant; not your match
-         (result)
+         (result); not the organizer (create for an event); not in the
+         event (join)
     404  no such tournament; no such node
     409  already hosting; already started; full; need 2; not running;
          not current (a result for a node that is not the one in flight);
          too early (continue before the board has been up `wait` ms,
-         with retry_ms)
+         with retry_ms); not started / paused / ended (create for an
+         event that is not running)
     429  create cooldown (with retry_after, seconds); too many attempts
          (wrong identity tokens, with retry_after, see Identity token)
     503  no join code available; tournaments unavailable (the server has
@@ -2859,14 +2848,16 @@ a printed key has no eid to send.
     leave     {id, eid}         -> {ok} the caller removes its own row.
                                    A pending caller withdraws the same
                                    way. The organizer cannot leave its
-                                   own event (403). The row is gone and
-                                   the person may scan again
+                                   own event (403), and a banned row
+                                   stays (403 `banned`). The row is gone
+                                   and the person may scan again
     roster    {id, eid, peer, set}
                                 -> {ok} organizer only
-    access    {id, eid, closed} -> {ok} organizer only, flips the door
-    run       {id, eid}         -> {ok} organizer, unscheduled only
-    pause     {id, eid}         -> {ok} organizer, unscheduled only
-    end       {id, eid}         -> {ok} organizer, unscheduled only.
+    access    {id, eid, closed} -> {ok, closed} organizer only, flips
+                                   the door
+    run       {id, eid}         -> {ok, state} organizer, unscheduled only
+    pause     {id, eid}         -> {ok, state} organizer, unscheduled only
+    end       {id, eid}         -> {ok, state} organizer, unscheduled only.
                                    No verb here undoes it; the
                                    operator can restart the event
 
@@ -3174,7 +3165,6 @@ Every payload carries `eid`:
     {"event": "tourney", "eid": "K7QM", "tid": "...", "code": "K7QMX2"}
         when the organizer opens a lobby.
     {"event": "tourney", "eid": "K7QM", "tid": "...", "over": true}
-    {"event": "monitor", "eid": "K7QM"}
         when that lobby stops being the event's live one - it finished,
         the host ended it, or an operator did. `code` is absent here and
         `over` is absent above, so the two are told apart by either.
@@ -3187,6 +3177,9 @@ Every payload carries `eid`:
     {"event": "accepted", "eid": "K7QM"}
         to the requester, when the organizer approves them. No other
         fields: read `state`, which now carries the achievement.
+    {"event": "monitor", "eid": "K7QM"}
+        to a stand-in on the monitor seat, when the reserved screen takes
+        it back.
 
 Nothing is signalled for a join into an OPEN event (the count is read,
 not pushed), for a decline, or for a removal - the friend logic again:

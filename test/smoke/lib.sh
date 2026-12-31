@@ -9,6 +9,14 @@
 # are skipped (with a warning) otherwise. Used to verify staging before
 # a live deploy.
 DATA="$(mktemp -d)"
+cleanup() {
+    local p
+    for p in "${PROXY_PID:-}" "${SERVER_PID:-}" "${FAKE_PID:-}"; do
+        [ -n "$p" ] && kill "$p" 2>/dev/null || true
+    done
+    rm -rf "$DATA"
+}
+trap cleanup EXIT
 COOKIES="$DATA/cookies.txt"
 
 if [ -n "${SMOKE_BASE:-}" ]; then
@@ -49,10 +57,6 @@ if [ -n "${SMOKE_BASE:-}" ]; then
     ID4=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
     ADMIN_USER="${FOK_ADMIN_USER:-}"
     ADMIN_PASS="${FOK_ADMIN_PASS:-}"
-    cleanup() {
-        [ -n "$PROXY_PID" ] && kill "$PROXY_PID" 2>/dev/null
-        rm -rf "$DATA"
-    }
 else
     REMOTE=0
     ID1=deadbeef
@@ -63,10 +67,6 @@ else
     ADMIN_PASS=test
     export FOK_DATA_DIR="$DATA"
     php -r 'file_put_contents(getenv("FOK_DATA_DIR")."/admin.hash", password_hash("smoke:test", PASSWORD_DEFAULT));'
-    cleanup() {
-        [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
-        rm -rf "$DATA"
-    }
     # Random port: a stale server from an aborted run must never be able to
     # answer this run's requests. Drawn fresh per attempt, because the one
     # thing a random port can do is collide with something already listening.
@@ -109,11 +109,9 @@ else
     if [ "$up" -ne 1 ]; then
         echo "FAIL: php -S never answered on 127.0.0.1:$PORT"
         cat "$DATA/server.log" >&2
-        rm -rf "$DATA"
         exit 1
     fi
 fi
-trap cleanup EXIT
 
 fail=0
 expect() { # expect <name> <needle> <actual>

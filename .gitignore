@@ -10,7 +10,7 @@ fok-server-data-staging/
 # a local run. It names the target environment, which the tree cannot know.
 public/api/version.txt
 
-# Local-only secrets (deploy credentials live in ~/.fok-server-deploy.json)
+# Local-only secrets (deploy credentials live in ~/.secrets/fok-server-deploy.json)
 *.secret
 __pycache__/
 # Claude Code local files

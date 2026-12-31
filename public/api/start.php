@@ -99,8 +99,7 @@ Util::bump('start');
 
 // The start, and with it the pair's match id and the CALLER'S OWN match
 // secret (never the peer's): every start mints a fresh match, and the
-// client uses these to attest item transfers to api/items.php. mid is ''
-// only for the degenerate case of no open match.
+// client uses these to attest item transfers to api/items.php.
 $start = Starts::request($id, $peer, $epoch, $reason);
 
 // AFTER the start is issued, never before: a request that fails validation

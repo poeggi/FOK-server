@@ -103,6 +103,14 @@ expect "the peer-net carries an address family" 'family' "$R"
 expect "the peer-net carries the recipient own address" 'self_ip' "$R"
 R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID2\"$(jt "$ID2")}" "$BASE/api/poll.php")
 expect "the accepter also gets a peer-net hint" '"type":"peer-net"' "$R"
+# The invite is answered now, so a second accept answers nothing.
+curl -s -X POST -H 'Content-Type: application/json' \
+    -d "{\"id\":\"$ID2\"$(jt "$ID2"),\"to\":\"$ID1\",\"type\":\"accept\",\"payload\":\"{}\"}" "$BASE/api/signal.php" > /dev/null
+R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID1\"$(jt "$ID1")}" "$BASE/api/poll.php")
+expect "an accept that answers no invite is still forwarded" '"type":"accept"' "$R"
+refute "but carries no peer-net" '"type":"peer-net"' "$R"
+R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID2\"$(jt "$ID2")}" "$BASE/api/poll.php")
+refute "and hands its sender no address" '"type":"peer-net"' "$R"
 
 # Decline is delivered too.
 curl -s -X POST -H 'Content-Type: application/json' \
@@ -118,7 +126,7 @@ R=$(curl -s -X POST -H 'Content-Type: application/json' \
     -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"to\":\"$ID2\",\"type\":\"hack\",\"payload\":\"\"}" "$BASE/api/signal.php")
 expect "signal rejects bad type" '"error":"invalid type"' "$R"
 
-# The HTTP relay is not deployed (deprecated/relay/): its two signal types
+# The HTTP relay is not deployed: its two signal types
 # are refused like any other the server does not know, and its endpoint is
 # absent. The endpoint is checked locally only: the deploy never deletes, so
 # a host's copy answers 404 only once it is deleted there by hand.
@@ -289,6 +297,7 @@ expect "a bogus cursor is refused" '"error":"invalid fs"' "$R"
 T0=$(date +%s)
 R=$(curl -s -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$ID1\"$(jt "$ID1"),\"fl\":1,\"wait\":5}" "$BASE/api/poll.php")
 expect "the poll serves the whole roster" '"friends":[' "$R"
+expect "with the blocked ids beside it" '"blocked":[]' "$R"
 expect "the counters ride the roster" '"online":' "$R"
 expect "so does the hold decision" '"pace":{' "$R"
 expect "and it answers instead of holding for the wait" 'fast' "$([ $(( $(date +%s) - T0 )) -lt 3 ] && echo fast || echo slow)"

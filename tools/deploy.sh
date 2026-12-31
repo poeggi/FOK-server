@@ -6,9 +6,8 @@
 # uploaded one (the transient 'undefined method' / 'null setting' faults seen
 # mid-deploy).
 #
-# EVERY NUMBER BELOW IS MEASURED against this host from a runner with
-# tools/ftp-probe.sh - re-run it before changing any of this, because most of
-# what looks obvious here turned out to be wrong the first time.
+# EVERY NUMBER BELOW IS MEASURED against this host from a runner. Measure
+# again before changing any of this: most of what looks obvious here is wrong.
 #
 # WHY lftp AND NOT curl. One upload is ~19 SERIALIZED round trips of ~95 ms -
 #   TCP, a ~300 ms greeting, AUTH SSL, control TLS, USER, PASS, PBSZ, PROT,
@@ -25,12 +24,11 @@
 #   the whole tree at 24 ways in ~7.3 s. 32 and 48 ways are no faster, so 24
 #   is not a ceiling to raise; it is already past the knee.
 #
-# WHY ONE LOGIN. A login is 2.2 s, and the deploy used to spend three of them:
-#   one to read the manifest, one to upload, one to swap. The split existed
-#   because the upload cannot be planned until the manifest has been read -
-#   but lftp will run a shell command mid-session and `source` the file it
-#   writes, so the planner runs INSIDE the session, between the get and the
-#   commands it generates. `--plan` below is that planner.
+# WHY ONE LOGIN. A login is 2.2 s. The upload cannot be planned until the
+#   manifest has been read, but lftp will run a shell command mid-session and
+#   `source` the file it writes, so the planner runs INSIDE the session,
+#   between the get and the commands it generates. `--plan` below is that
+#   planner.
 #
 # WHY QUEUED RENAMES. A serial rename is ~337 ms of wire time; the same rename
 #   through the queue is ~100 ms. 52 of them serial is ~17 s - more than the
@@ -45,10 +43,9 @@
 #   shorter burst is the point: ordering only ever mitigated the window, and
 #   the include graph has a cycle (Db<->Load) so no total order exists anyway.
 #
-# WHY NO LISTING. Both phases used to verify by listing what landed. A
-#   recursive listing of this tree costs 13 s against a 2.2 s login - more
-#   than the upload it was checking. `cmd:fail-exit` earns that trust
-#   instead: it returns non-zero for a bad rename, for a failure inside a
+# WHY NO LISTING. A recursive listing of this tree costs 13 s against a 2.2 s
+#   login - more than the upload it would check. `cmd:fail-exit` earns that
+#   trust instead: it returns non-zero for a bad rename, for a failure inside a
 #   queued transfer, AND for a failure inside a sourced file - where it also
 #   stops the commands that follow, which is what keeps a failed upload from
 #   being followed by its own rename. It still returns zero for `mkdir -f -p`
@@ -81,9 +78,9 @@
 #   src/ by dependent count (the shared classes before the pages that require
 #   them), then assets/ (before any HTML naming their new ?v= URL), then the
 #   other endpoint directories, then the webroot root last. The manifest is
-#   the final command, so fail-exit means it can only be written once every
-#   rename has succeeded; anything short leaves it describing the last
-#   known-good tree and the next deploy redoes the difference.
+#   removed before the first rename and written back as the final command, so
+#   a swap that stops partway leaves none and the next deploy uploads the
+#   whole tree.
 #
 # Renaming (never overwriting) keeps each file's swap atomic: a request reads
 # the whole old or the whole new file, never a half-written upload. What
@@ -117,12 +114,11 @@ fi
 # there is no plan to source and the session fails instead of half-running.
 if [ "${1:-}" = '--plan' ]; then
     mf_local="$2"; mf_remote="$3"; prefix="$4"; plan="$5"; status="$6"; mark="$7"
-    par="${DEPLOY_PARALLEL:-24}"
 
     # No path in this tree has a space, which is what lets the manifest be
     # "<sha256> <path>" per line and be read back with a two-field read.
     declare -A remote=() rdir=()
-    if [ -s "$mf_remote" ]; then
+    if [ "${DEPLOY_FULL:-0}" != 1 ] && [ -s "$mf_remote" ]; then
         while read -r h p; do
             [ -n "${p:-}" ] || continue
             remote["$p"]="$h"
@@ -194,11 +190,15 @@ if [ "${1:-}" = '--plan' ]; then
         [ -n "${rdir[$d]-}" ] || p+="mkdir -f -p $prefix$d"$'\n'
     done < <(printf '%s\n' "${CHANGED[@]}" | xargs -r -n1 dirname | grep -vx '\.' | sort -u)
 
-    p+="set cmd:queue-parallel $par"$'\n'
+    p+="set cmd:queue-parallel 24"$'\n'
     for rel in "${CHANGED[@]}"; do
         p+="queue put $ROOT/public/$rel -o $prefix$rel.tmp"$'\n'
     done
     p+='wait all'$'\n'
+    # From here to the last command the tree is between two releases, so
+    # nothing may describe it: a later deploy of the OLD tree would find its
+    # own hashes and skip the files already swapped.
+    [ -s "$mf_remote" ] && p+="rm $prefix$MANIFEST"$'\n'
     # Marks the upload as complete from inside the session, so a failure can be
     # reported as "nothing was renamed" or "the swap is partway" rather than
     # guessed at. fail-exit stops before this if any upload failed. It writes
@@ -265,12 +265,8 @@ trap 'rm -f "$mf_local" "$mf_remote" "$plan" "$plan.part" "$status" "$mark"' EXI
 rm -f "$mf_remote" "$plan" "$mark"
 
 t0=$(ms "$EPOCHREALTIME")
-script=''
-if [ "${DEPLOY_FULL:-0}" = 1 ]; then
-    echo "DEPLOY_FULL set, treating the whole tree as changed"
-else
-    script+="get $prefix$MANIFEST -o $mf_remote"$'\n'
-fi
+[ "${DEPLOY_FULL:-0}" = 1 ] && echo "DEPLOY_FULL set, treating the whole tree as changed"
+script="get $prefix$MANIFEST -o $mf_remote"$'\n'
 script+='set cmd:fail-exit on'$'\n'
 script+="!bash $ROOT/tools/deploy.sh --plan $mf_local $mf_remote '$prefix' $plan $status $mark"$'\n'
 script+="source $plan"$'\n'
@@ -286,7 +282,7 @@ if ! LFTP_PASSWORD="$FTP_PASS" lftp --env-password -u "$FTP_USER" "$FTP_HOST" -e
         echo "manifest still describes it; re-running redoes the difference." >&2
     else
         echo "FAILED partway through the swap. The tree may be mixed and the" >&2
-        echo "manifest was NOT updated; re-run the deploy." >&2
+        echo "manifest is gone, so the next deploy uploads all of it; re-run." >&2
     fi
     exit 1
 fi

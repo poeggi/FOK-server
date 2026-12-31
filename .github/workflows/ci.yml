@@ -103,7 +103,7 @@ jobs:
         run: |
           want=$(grep -oE "FOK_SERVER_VERSION = '[^']+'" public/src/Config.php | cut -d"'" -f2)
           for i in $(seq 1 15); do
-            got=$(curl -s https://fok-server.poggensee.it/api/version.txt)
+            got=$(curl -s https://fok-server.poggensee.it/api/version.txt || true)
             echo "attempt $i: expect server $want, got: $got"
             if echo "$got" | grep -q "\"server\":\"$want\""; then
               break

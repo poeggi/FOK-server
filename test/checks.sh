@@ -30,10 +30,12 @@ fi
 [ "$fail" -eq 0 ] && echo "OK"
 
 step "ASCII only (no smart quotes, dashes, arrows in sources)"
-# Text sources must be pure ASCII; file:line reported for any offender.
-if git ls-files '*.php' '*.js' '*.css' '*.md' '*.sh' '*.svg' '*.yml' '*.json' '*.ps1' '*.htaccess' \
-        | xargs grep -nP '[^\x00-\x7F]' 2>/dev/null; then
-    echo "FAIL: non-ASCII bytes found (see above)"
+# Every tracked text file, file:line reported for any offender. 1 is grep's
+# "nothing found"; anything else is a hit or a grep that could not run.
+rc=0
+LC_ALL=C git grep -nI '[^[:print:][:space:]]' || rc=$?
+if [ "$rc" -ne 1 ]; then
+    echo "FAIL: non-ASCII bytes found, or the check itself failed (see above)"
     fail=1
 else
     echo "OK"

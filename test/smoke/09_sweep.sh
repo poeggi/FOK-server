@@ -65,7 +65,6 @@ if [ "$ADMIN" -eq 1 ]; then
     expect "is the one that ends it" '"state":"abandoned"' "$R"
     setting tournament_idle_ttl 180
     setting tournament_sweep_secs 30
-    setting tournament_create_cooldown 10
 fi
 
 setting tournament_create_cooldown 10

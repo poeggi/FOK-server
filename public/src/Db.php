@@ -150,26 +150,6 @@ final class Db
     }
 
     /**
-     * READ CURSORS MUST BE CLOSED BEFORE WRITING. A fetch that stops early -
-     * fetchColumn(), fetch() - leaves the statement open, which keeps this
-     * connection on a read snapshot. If another connection commits while that
-     * snapshot is held, the next write here fails with SQLITE_BUSY IMMEDIATELY
-     * (measured: 0.3 ms, however large busy_timeout is). The busy handler is
-     * deliberately not called, because waiting cannot refresh a stale
-     * snapshot - only ending the read can. So neither busy_timeout nor
-     * retry() below can do anything about it, and a duel where both peers
-     * commit constantly hits it on nearly every request. Every early fetch
-     * is followed by closeCursor(); fetchAll() finishes the statement itself.
-     *
-     * Runs a write through a transient lock. WAL leaves exactly one writer,
-     * so two requests writing at the same moment - both peers of a duel
-     * starting at once - can still collide after busy_timeout is spent.
-     * Losing that write means a dropped start or a dropped claim, i.e. a
-     * broken duel, which is worth a few ms of backoff rather than the
-     * 500 the caller would otherwise get. Read paths do not need this: in
-     * WAL a reader never blocks and is never blocked.
-     */
-    /**
      * A write that is worth SKIPPING rather than waiting for. Takes the
      * single writer WITHOUT waiting and answers false when another request
      * holds it; the caller does that task on its next turn instead.
@@ -222,6 +202,26 @@ final class Db
         return true;
     }
 
+    /**
+     * READ CURSORS MUST BE CLOSED BEFORE WRITING. A fetch that stops early -
+     * fetchColumn(), fetch() - leaves the statement open, which keeps this
+     * connection on a read snapshot. If another connection commits while that
+     * snapshot is held, the next write here fails with SQLITE_BUSY IMMEDIATELY
+     * (measured: 0.3 ms, however large busy_timeout is). The busy handler is
+     * deliberately not called, because waiting cannot refresh a stale
+     * snapshot - only ending the read can. So neither busy_timeout nor
+     * retry() below can do anything about it, and a duel where both peers
+     * commit constantly hits it on nearly every request. Every early fetch
+     * is followed by closeCursor(); fetchAll() finishes the statement itself.
+     *
+     * Runs a write through a transient lock. WAL leaves exactly one writer,
+     * so two requests writing at the same moment - both peers of a duel
+     * starting at once - can still collide after busy_timeout is spent.
+     * Losing that write means a dropped start or a dropped claim, i.e. a
+     * broken duel, which is worth a few ms of backoff rather than the
+     * 500 the caller would otherwise get. Read paths do not need this: in
+     * WAL a reader never blocks and is never blocked.
+     */
     public static function retry(callable $fn, int $tries = 3): mixed
     {
         for ($attempt = 1; ; $attempt++) {
@@ -291,6 +291,18 @@ final class Db
     private static function migrate(PDO $pdo): void
     {
         $v = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+        if ($v >= self::SCHEMA_VERSION) {
+            return;
+        }
+        // One transaction, user_version included: an interrupted ladder
+        // leaves nothing half done for the next request to trip over.
+        // VACUUM (step 31) cannot run inside one, so a file below that step,
+        // a fresh one included, migrates bare.
+        $tx = $v >= 31;
+        if ($tx) {
+            $pdo->exec('BEGIN IMMEDIATE');
+            $v = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+        }
         if ($v < 1) {
             self::schemaV1($pdo);
             self::seed($pdo);
@@ -943,9 +955,9 @@ final class Db
             )');
         }
         if ($v < 53) {
-            // The HTTP relay is not deployed (deprecated/relay/), so nothing
-            // raises its two alert types; the rows they left would stay on
-            // the Alerts card, an unseen one for ever.
+            // The HTTP relay is not deployed, so nothing raises its two
+            // alert types; the rows they left would stay on the Alerts
+            // card, an unseen one for ever.
             $pdo->exec("DELETE FROM alerts WHERE type IN ('relay', 'relay-used')");
         }
         // Only ever written when a step actually ran: this is a WRITE, and
@@ -957,6 +969,9 @@ final class Db
             // old database and migrated it. Plain error_log, not Alerts - that
             // would require Db back into Db while it is still opening.
             error_log("FOK schema: migrated $v -> " . self::SCHEMA_VERSION);
+        }
+        if ($tx) {
+            $pdo->exec('COMMIT');
         }
     }
 

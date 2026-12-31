@@ -74,11 +74,6 @@ final class ConnTrack
             return;
         }
         [$mine, $theirs] = self::BY_TYPE[$type];
-        if ($mine === null) {
-            self::clear($from, $to);
-            self::clear($to, $from);
-            return;
-        }
         self::set($from, $to, $mine);
         self::set($to, $from, $theirs);
     }
